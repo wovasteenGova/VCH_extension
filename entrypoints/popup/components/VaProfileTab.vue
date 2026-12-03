@@ -55,7 +55,7 @@ const selectedLetters = computed(() => {
 function letterRowsForImport() {
   const snap = letters.value?.selectedLetterRowsForImport?.()
   if (Array.isArray(snap) && snap.length) return snap
-  return JSON.parse(JSON.stringify(selectedLetters.value)) as typeof snap
+  return JSON.parse(JSON.stringify(selectedLetters.value)) as NonNullable<typeof snap>
 }
 const hasTrack = computed(() => Boolean(track.value && (track.value.claims.length || track.value.appeals.length)))
 const trackSummary = computed(() => {
@@ -132,9 +132,14 @@ watch(() => props.active, active => {
   if (active) void refreshAccount()
 })
 
-watch(() => props.trackAfterSave, (requested) => {
+watch(() => props.trackAfterSave, async (requested) => {
   if (!requested) return
   importAfterApproval.value = false
+  await Promise.all([refreshAccount(), refreshTrack()])
+  if (!props.trackAfterSave) return
+  // Sync is already approved for this VCH account: save claims and appeals and open
+  // Claim Tracker without asking again. The card opens only to approve or to show an error.
+  if (approval.value && hasTrack.value && await save('track')) return
   openApprovalCard()
 })
 
@@ -206,10 +211,11 @@ async function revokeApproval() {
   }
 }
 
-async function save(scope: 'all' | 'track' | 'letters' = 'all') {
+/** Resolves true when everything selected was saved. */
+async function save(scope: 'all' | 'track' | 'letters' = 'all'): Promise<boolean> {
   const letterBatch = scope === 'track' ? [] : letterRowsForImport()
   const hasSelection = scope === 'letters' ? letterBatch.length > 0 : scope === 'track' ? hasTrack.value : canSave.value
-  if (!approval.value || !hasSelection || syncBusy.value) return
+  if (!approval.value || !hasSelection || syncBusy.value) return false
   const destinationAccount = accountId.value
   saving.value = true
   emit('saving', true)
@@ -242,10 +248,12 @@ async function save(scope: 'all' | 'track' | 'letters' = 'all') {
     })
     if (message.color === 'success') dismissApprovalCard()
     if (props.trackAfterSave && result.track && message.color === 'success') emit('track')
+    return message.color === 'success'
   } catch (error) {
     feedback.value = error instanceof Error ? error.message : 'Could not save VA data.'
     feedbackColor.value = 'error'
     toast.update(notification.id, { title: 'Could not save VA data', description: feedback.value, color: 'error', icon: 'i-lucide-circle-alert', ui: { icon: '' }, duration: 6000, close: true })
+    return false
   } finally {
     saving.value = false
     emit('saving', false)
