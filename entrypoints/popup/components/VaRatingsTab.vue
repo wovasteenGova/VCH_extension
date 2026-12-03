@@ -19,20 +19,20 @@ import VaVerifyAccountCopy from './VaVerifyAccountCopy.vue'
 const props = defineProps<{ active: boolean }>()
 const PASSKEY_SETUP_DISMISSED_KEY = 'vch-va-ratings-passkey-setup-dismissed'
 
-// VA's 2026 base rates (effective December 1, 2025) for a veteran without dependents.
+// VA's 2027 base rates (effective December 1, 2026) for a veteran without dependents.
 // https://www.va.gov/disability/compensation-rates/veteran-rates/
-const baseMonthlyRate2026: Readonly<Record<number, number | undefined>> = {
+const baseMonthlyRate2027: Readonly<Record<number, number | undefined>> = {
   0: 0,
-  10: 180.42,
-  20: 356.66,
-  30: 552.47,
-  40: 795.84,
-  50: 1132.90,
-  60: 1435.02,
-  70: 1808.45,
-  80: 2102.15,
-  90: 2362.30,
-  100: 3938.58
+  10: 186.92,
+  20: 369.50,
+  30: 572.36,
+  40: 824.49,
+  50: 1173.68,
+  60: 1486.68,
+  70: 1873.55,
+  80: 2177.83,
+  90: 2447.34,
+  100: 4080.37
 }
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
@@ -115,7 +115,7 @@ const emptyUnlockedMessage = computed(() => {
 
 const hasRatingsData = computed(() => combinedRating.value != null || rows.value.length > 0)
 const monthlyEstimate = computed(() => {
-  const rate = combinedRating.value == null ? undefined : baseMonthlyRate2026[combinedRating.value]
+  const rate = combinedRating.value == null ? undefined : baseMonthlyRate2027[combinedRating.value]
   return rate === undefined ? null : usd.format(rate)
 })
 
@@ -579,7 +579,7 @@ defineExpose({ ready, previewItems: importPreviewItems, payload: currentImportPa
             <div v-if="monthlyEstimate" class="min-w-0 border-s border-default ps-3">
               <p class="text-xs font-medium text-muted">Monthly estimate</p>
               <p class="mt-1 text-2xl font-semibold leading-tight tabular-nums text-highlighted">{{ monthlyEstimate }}</p>
-              <p class="mt-1 text-xs text-muted">2026 base rate · no dependents</p>
+              <p class="mt-1 text-xs text-muted">2027 base rate · no dependents</p>
             </div>
           </div>
           <a

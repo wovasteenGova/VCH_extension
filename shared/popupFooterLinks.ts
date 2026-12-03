@@ -82,7 +82,7 @@ export const VCH_TOOLS_LINKS: PopupFooterLink[] = [
   {
     id: 'claim-calculator',
     label: 'Claim calculator',
-    description: '2026 disability pay, dependents, and TDIU estimates',
+    description: '2027 disability pay, dependents, and TDIU estimates',
     url: hubUrlForActiveSession('/benefits/claim-calculator'),
     icon: 'i-lucide-calculator'
   },
