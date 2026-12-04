@@ -30,7 +30,7 @@ Confirm the dashboard's Limited Use certifications against actual VCH server pra
 
 | Permission/access | Purpose |
 | --- | --- |
-| `storage` | Locally cache approved VA data, privacy choices, and display preferences; session storage holds a short-lived navigation intent, not PDFs. |
+| `storage` | Locally cache approved VA data, privacy choices, and display preferences; session storage holds a short-lived navigation intent and whether the optional passkey lock is open, not PDFs. |
 | `cookies` | Read the signed-in VCH session to authenticate optional imports. No VA password collection or VA cookie export. |
 | `scripting` | Load the bundled isolated VA helper into tabs opened before installation and read the Hub's `savedItems` value. No remote code execution or arbitrary page inspection. |
 | Exact VA.gov hosts and `api.va.gov` | Use the user's existing authenticated VA.gov session for approved read operations. |
@@ -60,7 +60,7 @@ For an authenticated acceptance test, use your own VA.gov and VCH accounts; neve
 5. Repeat the import to verify server deduplication; test a failed download, expired VCH sign-in, and partial multi-letter success. A failed import must not show “Saved.” Keep the extension window open until the server confirms; popup uploads are not durable background jobs.
 6. Switch VCH accounts: previous cloud permissions must not carry across. Revoke all cloud access and confirm bridge/status imports stop. Clear local VA data and confirm no in-flight refresh repopulates it without re-enabling access.
 7. Test account switching on VA.gov in a shared browser profile. VA reads verify the current VA user identifier; a changed account clears the prior cache, rotates its write generation, and revokes cloud grants. Late responses from the old generation must not refill the new cache. Validate this against live VA sessions before release; use clear-local-data when sharing a browser profile.
-8. Review the existing ratings screen-lock behavior. It is a viewing gate, not local encryption or a substitute for a private OS/browser profile.
+8. Review the optional passkey lock for saved VA data. It is a viewing gate, not local encryption or a substitute for a private OS/browser profile.
 
 ## Live API verification
 

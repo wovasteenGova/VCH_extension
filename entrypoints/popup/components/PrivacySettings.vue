@@ -1,16 +1,25 @@
 <script setup lang="ts">
 import { acceptLocalDataAccess, clearVaDataAndConsent } from '@/shared/privacyConsent'
-import { lockVaVault, useVaSessionCache, type VaVaultStatus } from '@/shared/vaLocalVault'
+import type { VaVaultStatus } from '@/shared/vaLocalVault'
 import DismissCloseButton from './DismissCloseButton.vue'
 import VaCacheUnlock from './VaCacheUnlock.vue'
+import { useVaDataPasskeyLock } from '../composables/useVaDataPasskeyLock'
 
 const props = defineProps<{ accepted: boolean, clearDisabled?: boolean, vaultStatus?: VaVaultStatus | null }>()
 const emit = defineEmits<{ accepted: [], cleared: [], close: [], locked: [], vaultChanged: [] }>()
 const localApproval = ref(false)
-const showProtection = ref(false)
 const busy = ref(false)
 const error = ref('')
 const toast = useToast()
+const passkey = useVaDataPasskeyLock()
+const { ready: passkeyReady, supported: passkeySupported, hasCredential, hidden, busy: passkeyBusy, lockError } = passkey
+
+const passkeyStatus = computed(() => {
+  if (!passkeySupported.value) return 'Passkeys are not available in this browser.'
+  if (!hasCredential.value) return 'Off. Lock saved VA data with Windows Hello, a device passkey, or a passkey saved in your browser. You open it once after each browser restart.'
+  if (hidden.value) return 'On. Saved VA data is locked. Open it with your passkey.'
+  return 'On. Saved VA data locks when the browser closes, or when you lock it now.'
+})
 
 async function enableLocal() {
   if (!localApproval.value || busy.value) return
@@ -23,41 +32,25 @@ async function enableLocal() {
 async function clear() {
   if (busy.value || props.clearDisabled) return
   busy.value = true
-  try { await clearVaDataAndConsent(); toast.add({ title: 'Local VA data cleared', description: 'Local access and cloud permissions were revoked.', color: 'success' }); emit('cleared') }
+  try { await clearVaDataAndConsent(); toast.add({ title: 'Local VA data cleared', description: 'Local access, cloud permissions, and the passkey lock were removed.', color: 'success' }); emit('cleared') }
   catch { error.value = 'Could not clear all data. Try again.'; toast.add({ title: 'Could not clear VA data', description: error.value, color: 'error' }) }
   finally { busy.value = false }
 }
 
-async function lock() {
-  if (busy.value || props.clearDisabled) return
-  busy.value = true
-  try {
-    await lockVaVault()
-    emit('locked')
-  } catch {
-    error.value = 'Could not lock saved VA data. Try again.'
-  } finally {
-    busy.value = false
+async function setUpPasskey() {
+  if (await passkey.setup()) {
+    toast.add({ title: 'Saved VA data is protected', description: 'After the browser restarts, open it with your passkey.', color: 'success' })
   }
 }
 
-async function useSessionOnly() {
-  if (busy.value || props.clearDisabled) return
-  error.value = ''
-  busy.value = true
-  try {
-    await useVaSessionCache()
-    emit('vaultChanged')
-  } catch {
-    error.value = 'Could not switch to session storage. Try again.'
-  } finally {
-    busy.value = false
-  }
+async function lockNow() {
+  if (await passkey.lock()) emit('locked')
 }
 
-function unlocked() {
-  showProtection.value = false
-  emit('vaultChanged')
+async function removePasskey() {
+  if (await passkey.remove()) {
+    toast.add({ title: 'Passkey lock removed', description: 'Saved VA data opens without a passkey in this browser.', color: 'success' })
+  }
 }
 </script>
 
@@ -68,7 +61,7 @@ function unlocked() {
       <DismissCloseButton v-if="accepted" label="Close privacy settings" @click="emit('close')" />
     </div>
     <p>With your permission, VCH reads claims, appeals, disability ratings, and profile details from your existing VA.gov session. Opening Letters refreshes claim letter metadata from VA.gov. Profile details can include your name, birth date, phone, service history, and the last four digits of your SSN.</p>
-    <p>By default, the browser clears cached VA data when it restarts. You can set a passphrase here to keep an encrypted copy between sessions.</p>
+    <p>Saved VA data stays in this browser after it restarts, until you clear it here. To keep others who use this browser from opening it, lock it with a passkey.</p>
     <p>Your VA password and VA session cookies are never sent to VCH. Optional imports use your VCH sign-in to authenticate requests to your account. With sync approval and auto-sync enabled, claims and appeals sync when they change. Ratings and selected PDFs are saved when you choose Save.</p>
     <template v-if="!accepted">
       <div class="space-y-3 rounded-2xl border border-dashed border-default/80 bg-elevated/30 p-3.5">
@@ -97,37 +90,38 @@ function unlocked() {
     </template>
     <template v-else>
       <p>Manage your VCH account’s sync approval and auto-sync in VA Profile under Sync Approved.</p>
-      <VaCacheUnlock
-        v-if="vaultStatus === 'locked' || (vaultStatus === 'session' && showProtection)"
-        :setup="vaultStatus === 'session'"
-        @unlocked="unlocked"
-        @dismiss="showProtection = false"
-      />
+      <VaCacheUnlock v-if="vaultStatus === 'locked'" @unlocked="emit('vaultChanged')" />
+      <section
+        v-else-if="passkeyReady"
+        class="space-y-2 rounded-lg border border-default bg-elevated/30 p-3"
+        aria-labelledby="passkey-lock-heading"
+      >
+        <h3 id="passkey-lock-heading" class="font-semibold text-highlighted">Passkey lock</h3>
+        <p class="text-xs text-muted">{{ passkeyStatus }}</p>
+        <p v-if="lockError" role="alert" class="text-xs text-error">{{ lockError }}</p>
+        <div v-if="passkeySupported" class="flex flex-wrap items-center gap-2">
+          <UButton v-if="!hasCredential" size="sm" leading-icon="i-lucide-fingerprint" :loading="passkeyBusy" :disabled="clearDisabled" @click="setUpPasskey">
+            Set up passkey
+          </UButton>
+          <template v-else>
+            <UButton v-if="hidden" size="sm" leading-icon="i-lucide-fingerprint" :loading="passkeyBusy" @click="passkey.unlock">
+              Open with passkey
+            </UButton>
+            <UButton v-else size="sm" color="neutral" variant="outline" icon="i-lucide-lock" :disabled="passkeyBusy || clearDisabled" @click="lockNow">
+              Lock now
+            </UButton>
+            <UButton size="sm" color="neutral" variant="ghost" :disabled="passkeyBusy || clearDisabled" @click="removePasskey">
+              Remove passkey
+            </UButton>
+          </template>
+        </div>
+      </section>
       <div class="flex flex-wrap items-center gap-2">
-        <UButton
-          v-if="vaultStatus === 'session' && !showProtection"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-lock"
-          class="inline-flex"
-          :disabled="busy || clearDisabled"
-          @click="showProtection = true"
-        >
-          Protect your saved VA data
-        </UButton>
-        <template v-else-if="vaultStatus === 'unlocked'">
-          <UButton color="neutral" variant="outline" icon="i-lucide-lock" class="inline-flex" :disabled="busy || clearDisabled" @click="lock">
-            Lock saved VA data
-          </UButton>
-          <UButton color="neutral" variant="outline" class="inline-flex" :disabled="busy || clearDisabled" @click="useSessionOnly">
-            Keep for this session only
-          </UButton>
-        </template>
         <UButton color="error" variant="outline" class="inline-flex" :loading="busy" :disabled="clearDisabled" @click="clear">
           Clear local VA data and revoke access
         </UButton>
       </div>
-      <p class="text-xs text-muted">Clearing here removes cached VA data and permissions from this extension. Delete imported documents and cloud data separately in your VCH account. Theme and display preferences are preserved.</p>
+      <p class="text-xs text-muted">Clearing here removes cached VA data, the passkey lock, and permissions from this extension. Delete imported documents and cloud data separately in your VCH account. Theme and display preferences are preserved.</p>
     </template>
     <p v-if="error" role="alert" class="text-error">{{ error }}</p>
     <a

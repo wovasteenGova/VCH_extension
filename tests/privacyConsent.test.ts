@@ -91,9 +91,16 @@ describe('separate local and cloud permission', () => {
     expect(await hasLocalDataConsent()).toBe(true)
   })
 
-  it('clears all legacy VA data and keeps unrelated preferences', async () => {
+  it('clears all legacy VA data and the passkey lock, and keeps unrelated preferences', async () => {
     await acceptLocalDataAccess()
-    Object.assign(stored, { 'vch-va-device-cache-v1': { claims: [{}] }, 'vch-va-pending-track-letters-v1': { letters: ['private-pdf'] }, 'theme': 'dark' })
+    Object.assign(stored, {
+      'vch-va-device-cache-v1': { claims: [{}] },
+      'vch-va-pending-track-letters-v1': { letters: ['private-pdf'] },
+      'vch_ratings_lock_credential_id': 'credential-id',
+      'vch_ratings_lock_credential_transports': ['internal'],
+      'vch-va-ratings-passkey-setup-dismissed': true,
+      'theme': 'dark'
+    })
     await clearVaDataAndConsent()
     expect(stored).toEqual({ theme: 'dark' })
     expect(browser.storage.session.clear).toHaveBeenCalled()

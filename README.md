@@ -6,7 +6,7 @@ Review VA claims, ratings, and decision letters in a Manifest V3 extension. Opti
 
 VA data access requires the local disclosure and approval before the extension reads your VA.gov session. Claims, ratings, appeals, and selected profile fields are cached locally. VA passwords and session cookies are never sent to VCH. Optional cloud imports read your VCH sign-in cookie to authenticate your approved requests.
 
-- **VA Profile (first tab):** review ratings and decision letters together. Find letters, select individual PDFs or **Select all letters**, then review the destination account and the shared **Save VA data to your VCH account** approval. One Save action imports the unlocked ratings/profile and selected PDFs. Locked ratings are excluded. The existing ratings screen lock is not local encryption.
+- **VA Profile (first tab):** review ratings and decision letters together. Find letters, select individual PDFs or **Select all letters**, then review the destination account and the shared **Save VA data to your VCH account** approval. One Save action imports the ratings/profile and selected PDFs. Saved VA data stays in the browser after restarts; an optional passkey lock in Data controls hides it until opened, and is not local encryption.
 - **Claims / Track:** review saved claims and appeals. Optional Track sharing is managed in **VA Profile → Data controls**, followed by the VCH Track page's cloud sync confirmation.
 - **Hub:** open related VCH tools and saved items.
 - **Data controls:** revoke cloud access or clear local VA records and permissions from VA Profile. This does not delete records already imported into VCH.

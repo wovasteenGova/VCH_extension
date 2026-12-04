@@ -6,7 +6,6 @@ import { readVaTrackBridgeCachePayload } from '../shared/vaTrackBridgeCache'
 import { importTrackSnapshotToClaimBuilder } from '../shared/claimBuilderTrackImport'
 import { importVaRatingsToClaimBuilder } from '../shared/claimBuilderVaImport'
 import { sendDecisionLetterToVch } from '../shared/decisionLetterImport'
-import { unlockVaVault } from '../shared/vaLocalVault'
 import { checkVaCacheEpoch } from '../shared/vaDeviceCache'
 
 vi.mock('../shared/hubSessionRead', () => ({ readHubSession: vi.fn() }))
@@ -43,7 +42,6 @@ beforeEach(async () => {
     }
   }
   vi.stubGlobal('browser', { storage: { local: storageArea(), session: storageArea() } })
-  await unlockVaVault('synthetic-test-passphrase', async () => true)
 })
 
 describe('shared VA Profile approval', () => {

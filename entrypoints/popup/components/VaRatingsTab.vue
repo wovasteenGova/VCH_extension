@@ -9,15 +9,11 @@ import { refreshVaProfileForImport } from '@/shared/vaUserProfileFetch'
 import { buildVaImportPreviewItems } from '@/shared/vaImportPreview'
 import { checkVaCacheEpoch, isRecentVaDeviceSync, readVaDeviceCache, saveVaRatingsCache, subscribeVaDeviceCache, VA_CACHE_OWNER_KEY, type VaDeviceCache } from '@/shared/vaDeviceCache'
 import { assessRatingsAvailability, type RatingsAvailability } from '@/shared/ratingsAvailability'
-import { RATINGS_LOCK_CREDENTIAL_KEY } from '@/shared/ratingsPasskeyLock'
-import { useRatingsPasskeyLock } from '../composables/useRatingsPasskeyLock'
 import { isVaVerifyAccountError } from '@/shared/vaRequest'
-import DismissCloseButton from './DismissCloseButton.vue'
 import VaStaleSyncBanner from './VaStaleSyncBanner.vue'
 import VaVerifyAccountCopy from './VaVerifyAccountCopy.vue'
 
 const props = defineProps<{ active: boolean }>()
-const PASSKEY_SETUP_DISMISSED_KEY = 'vch-va-ratings-passkey-setup-dismissed'
 
 // VA's 2027 base rates (effective December 1, 2026) for a veteran without dependents.
 // https://www.va.gov/disability/compensation-rates/veteran-rates/
@@ -36,20 +32,6 @@ const baseMonthlyRate2027: Readonly<Record<number, number | undefined>> = {
 }
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-const {
-  unlocked,
-  hasCredential,
-  supported,
-  busy: lockBusy,
-  lockError,
-  init,
-  syncCredential,
-  lock,
-  setupLock,
-  unlock,
-  removeLock
-} = useRatingsPasskeyLock()
-
 const toast = useToast()
 const loading = ref(false)
 /** True while fetching from VA.gov in the background (refresh button); main list shows cache first. */
@@ -65,25 +47,14 @@ const importProfilePreview = ref<ParsedVaUserProfileForImport | null>(null)
 const gateChecking = ref(true)
 const profileRefreshing = ref(false)
 const manualRefresh = ref(false)
-const lockInitialized = ref(false)
-const setupDismissed = ref(false)
-const setupRequested = ref(false)
 const ratingsGate = ref<RatingsAvailability>({
   available: false,
   reason: 'va_sign_in',
-  message: 'Sign in to VA.gov before protecting or viewing disability ratings.'
+  message: 'Sign in to VA.gov to view your disability ratings.'
 })
 
-const canUsePasskeyGate = computed(() => ratingsGate.value.available)
-const ratingsVisible = computed(() => lockInitialized.value && (
-  hasCredential.value ? unlocked.value : setupDismissed.value && !setupRequested.value
-))
-/** Signed-in or cached ratings: view without passkey setup (optional passkey stays above the list). */
-const allowRatingsWithoutPasskey = computed(() => !hasCredential.value && canUsePasskeyGate.value
-  && (vaConnected.value || hasRatingsData.value || ratingsGate.value.available))
-const canShowRatingsBody = computed(() => canUsePasskeyGate.value && (ratingsVisible.value || allowRatingsWithoutPasskey.value))
-const showPasskeyPrompt = computed(() => canUsePasskeyGate.value && !ratingsVisible.value)
-const showPasskeyDismiss = computed(() => showPasskeyPrompt.value && !hasCredential.value)
+// Saved data as a whole can be hidden with a passkey (App.vue); ratings show whenever VA data is open.
+const canShowRatingsBody = computed(() => ratingsGate.value.available)
 
 const gateMessage = computed(() => {
   if (ratingsGate.value.available) return ''
@@ -96,15 +67,8 @@ const gateVerifyAccountError = computed(() =>
 
 const gateHeading = computed(() => {
   if (gateVerifyAccountError.value) return 'Could not confirm your VA.gov session'
-  if (ratingsGate.value.reason === 'vault_locked') return 'Unlock saved VA data'
   return 'VA ratings required first'
 })
-
-const gatePasskeyFootnote = computed(() =>
-  gateVerifyAccountError.value || ratingsGate.value.reason === 'vault_locked'
-    ? 'If ratings were saved on this device before, unlock Data controls or refresh VA.gov and tap Check again. Passkey setup needs ratings on this device or a live VA session.'
-    : 'Passkey protection is only offered once VA disability ratings exist on this device or VA.gov is linked in this browser.'
-)
 
 const ratingsVerifyAccountError = computed(() => isVaVerifyAccountError(error.value))
 
@@ -242,37 +206,12 @@ function clearRatingsDisplay() {
   importProfilePreview.value = null
 }
 
-function lockRatings() {
-  lock()
-  clearRatingsDisplay()
-}
-
-function openProtection() {
-  if (hasCredential.value) lock()
-  else setupRequested.value = true
-}
-
-async function dismissProtection() {
-  try {
-    await browser.storage.local.set({ [PASSKEY_SETUP_DISMISSED_KEY]: true })
-    setupDismissed.value = true
-    setupRequested.value = false
-  } catch {
-    toast.add({ title: 'Could not save your ratings preference', color: 'error' })
-  }
-}
-
-async function removeProtection() {
-  await removeLock()
-  if (!hasCredential.value) await dismissProtection()
-}
-
-watch([ratingsVisible, allowRatingsWithoutPasskey], ([visible, allowOptional]) => {
-  if (!visible && !allowOptional) clearRatingsDisplay()
+watch(canShowRatingsBody, (show) => {
+  if (!show) clearRatingsDisplay()
 }, { flush: 'sync' })
 
-watch([canShowRatingsBody, canUsePasskeyGate, () => props.active], async ([showBody, available, active]) => {
-  if (!showBody || !available || !active) return
+watch([canShowRatingsBody, () => props.active], async ([showBody, active]) => {
+  if (!showBody || !active) return
   const generation = displayGeneration
   const cache = await readVaDeviceCache()
   if (!canShowRatingsBody.value || generation !== displayGeneration) return
@@ -294,10 +233,8 @@ onMounted(async () => {
   })
   const onStorage = (changes: Record<string, Browser.storage.StorageChange>, area: string) => {
     if (area !== 'local' && area !== 'session') return
-    const credential = area === 'local' ? changes[RATINGS_LOCK_CREDENTIAL_KEY] : undefined
-    if (credential) syncCredential(credential.newValue)
     if (changes[VA_CACHE_OWNER_KEY]) {
-      lockRatings()
+      clearRatingsDisplay()
       if (!gateChecking.value) void refreshRatingsGate()
     }
   }
@@ -306,16 +243,9 @@ onMounted(async () => {
     stop()
     browser.storage.onChanged.removeListener(onStorage)
   })
-  const [settings] = await Promise.all([
-    browser.storage.local.get(PASSKEY_SETUP_DISMISSED_KEY).catch(() => ({} as Record<string, unknown>)),
-    init(),
-    refreshRatingsGate()
-  ])
-  setupDismissed.value = settings[PASSKEY_SETUP_DISMISSED_KEY] === true
-  lockInitialized.value = true
+  await refreshRatingsGate()
 })
 
-onUnmounted(lockRatings)
 const ready = computed(() => canShowRatingsBody.value && hasRatingsData.value)
 defineExpose({ ready, previewItems: importPreviewItems, payload: currentImportPayload })
 </script>
@@ -332,16 +262,6 @@ defineExpose({ ready, previewItems: importPreviewItems, payload: currentImportPa
           size="xs"
           color="neutral"
           variant="ghost"
-          icon="i-lucide-lock"
-          :aria-label="hasCredential ? 'Lock ratings' : 'Protect your ratings'"
-          :title="hasCredential ? 'Lock ratings' : 'Protect your ratings'"
-          @click="openProtection"
-        />
-        <UButton
-          v-if="canShowRatingsBody"
-          size="xs"
-          color="neutral"
-          variant="ghost"
           icon="i-lucide-refresh-cw"
           :loading="manualRefresh"
           :disabled="ratingsSyncing"
@@ -352,14 +272,14 @@ defineExpose({ ready, previewItems: importPreviewItems, payload: currentImportPa
     </div>
 
     <div
-      v-if="gateChecking || !lockInitialized"
+      v-if="gateChecking"
       class="flex items-center justify-center py-10"
     >
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-primary" />
     </div>
 
     <div
-      v-else-if="!canUsePasskeyGate"
+      v-else-if="!ratingsGate.available"
       class="space-y-3 rounded-2xl border border-warning/30 bg-warning/10 p-4"
     >
       <div class="flex items-start gap-3">
@@ -373,9 +293,6 @@ defineExpose({ ready, previewItems: importPreviewItems, payload: currentImportPa
           </p>
           <p v-else class="text-muted text-xs leading-relaxed">
             {{ gateMessage }}
-          </p>
-          <p class="text-muted text-[0.65rem] leading-relaxed">
-            {{ gatePasskeyFootnote }}
           </p>
         </div>
       </div>
@@ -416,65 +333,6 @@ defineExpose({ ready, previewItems: importPreviewItems, payload: currentImportPa
         />
       </div>
     </div>
-
-    <section
-      v-if="showPasskeyPrompt"
-      class="space-y-3 rounded-lg border border-default bg-elevated/30 p-3"
-      aria-labelledby="va-ratings-passkey-heading"
-    >
-      <div class="flex items-start justify-between gap-2">
-        <div class="flex min-w-0 flex-1 items-start gap-3">
-          <UIcon name="i-lucide-shield-check" class="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-          <div class="min-w-0 flex-1 space-y-1">
-            <p id="va-ratings-passkey-heading" class="pr-1 font-medium text-sm text-highlighted">
-              {{ hasCredential ? 'Ratings are protected' : 'Protect your ratings' }}
-            </p>
-            <p class="text-muted text-xs leading-relaxed">
-              {{ !supported
-                ? 'Passkey protection is unavailable in this browser.'
-                : hasCredential
-                  ? 'Open with Windows Hello, a device passkey, or your browser saved passkey.'
-                  : 'Set up a passkey to protect your ratings on this device.' }}
-            </p>
-          </div>
-        </div>
-        <DismissCloseButton
-          v-if="!hasCredential"
-          label="Dismiss passkey setup"
-          title="Continue without a passkey"
-          :disabled="lockBusy"
-          @click="dismissProtection"
-        />
-      </div>
-
-      <p
-        v-if="lockError"
-        class="rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-xs leading-relaxed text-red-500"
-      >
-        {{ lockError }}
-      </p>
-
-      <UButton
-        v-if="supported"
-        block
-        size="md"
-        color="primary"
-        leading-icon="i-lucide-fingerprint"
-        :loading="lockBusy"
-        :label="hasCredential ? 'Open with passkey' : 'Set up passkey'"
-        @click="hasCredential ? unlock() : setupLock()"
-      />
-
-      <button
-        v-if="hasCredential && supported"
-        type="button"
-        class="w-full text-center text-muted text-[0.65rem] underline-offset-2 hover:underline"
-        :disabled="lockBusy"
-        @click="removeProtection"
-      >
-        Remove passkey protection on this device
-      </button>
-    </section>
 
     <template v-if="canShowRatingsBody">
       <VaStaleSyncBanner
@@ -552,14 +410,6 @@ defineExpose({ ready, previewItems: importPreviewItems, payload: currentImportPa
           label="Refresh ratings"
           :loading="loading"
           @click="refreshRatingsAndProfile"
-        />
-        <UButton
-          block
-          size="md"
-          color="neutral"
-          variant="soft"
-          label="Lock ratings again"
-          @click="lockRatings"
         />
       </div>
 

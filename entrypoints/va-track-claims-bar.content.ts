@@ -246,9 +246,9 @@ export default defineContentScript({
       }
       const meta = await requestVaCachePageSummary()
       if (meta && !meta.available) {
-        subtitleEl.textContent = 'Unlock VA data in the VCH extension'
+        subtitleEl.textContent = 'Unlock saved VA data in the VCH extension'
         subtitleEl.className = 'subtitle status-warn'
-        detailEl.textContent = 'Open the extension and enter your passphrase to use saved claims or sync.'
+        detailEl.textContent = 'Open the extension and enter your old passphrase once to keep using saved claims.'
         return
       }
       const synced = formatLastSynced(meta?.lastSyncedAt)

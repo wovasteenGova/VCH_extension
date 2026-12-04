@@ -2,6 +2,8 @@
 import DismissCloseButton from './DismissCloseButton.vue'
 import VaRatingsTab from './VaRatingsTab.vue'
 import VaDecisionLettersTab from './VaDecisionLettersTab.vue'
+import VaPasskeyOffer from './VaPasskeyOffer.vue'
+import { useVaDataPasskeyLock } from '../composables/useVaDataPasskeyLock'
 import { readHubSession } from '@/shared/hubSessionRead'
 import { openHubSignIn } from '@/shared/connectionStatus'
 import { describeVaProfileImport, readVaProfileSyncState, saveVaProfileToVch, VA_PROFILE_SYNC_STATE_PREFIX } from '@/shared/vaProfileImport'
@@ -44,6 +46,8 @@ const previewOpen = ref(false)
 const feedback = ref('')
 const feedbackColor = ref<'success' | 'warning' | 'error'>('success')
 const toast = useToast()
+const passkey = useVaDataPasskeyLock()
+const { hasCredential: passkeySet, busy: passkeyBusy } = passkey
 
 const ratingsReady = computed(() => ratings.value?.ready === true)
 const previewItems = computed(() => ratingsReady.value ? ratings.value?.previewItems ?? [] : [])
@@ -282,9 +286,21 @@ async function save(scope: 'all' | 'track' | 'letters' = 'all'): Promise<boolean
           :aria-expanded="showApprovalCard"
           @click="approvalCardOpen = !showApprovalCard"
         >{{ approval ? 'Sync Approved' : 'Set up sync' }}</UButton>
+        <UButton
+          v-if="passkeySet"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-lock"
+          aria-label="Lock saved VA data"
+          title="Lock saved VA data"
+          :disabled="syncBusy || passkeyBusy"
+          @click="passkey.lock"
+        />
         <UButton size="xs" variant="ghost" icon="i-lucide-settings-2" :disabled="updatingApproval" @click="$emit('privacy')">Data controls</UButton>
       </div>
     </div>
+    <VaPasskeyOffer />
     <section v-if="showApprovalCard" id="va-profile-sync-card" ref="approvalCard" class="space-y-3 rounded-lg border border-default bg-elevated/30 p-3" aria-labelledby="save-va-data-heading">
       <div class="flex items-start justify-between gap-2">
         <h3 id="save-va-data-heading" class="text-base font-semibold text-highlighted">Save VA data to your VCH account</h3>

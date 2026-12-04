@@ -1,6 +1,7 @@
 import { consumeVaTrackClaimsIntent } from '@/shared/vaSignInNavigation'
 import { applyVaCacheMutation, checkVaCacheEpoch, establishVaCacheOwner, readVaCachePageSummary, VA_CACHE_PAGE_SUMMARY, VA_CACHE_WRITE, VA_DEVICE_CACHE_STORAGE_KEY } from '@/shared/vaDeviceCache'
-import { prepareVaSessionCache, readVaVaultStatus, VA_VAULT_SESSION_KEY } from '@/shared/vaLocalVault'
+import { prepareVaLocalCache, readVaVaultStatus } from '@/shared/vaLocalVault'
+import { isVaDataHidden } from '@/shared/vaDataPasskeyLock'
 import { hasCloudConsent, hasLocalDataConsent, PRIVACY_CONSENT_KEY } from '@/shared/privacyConsent'
 import { isClaimBuilderBridgeOrigin } from '@/shared/claimBuilderBridge'
 
@@ -18,12 +19,12 @@ import { vaFetch, vaFetchDirect } from '@/shared/vaClient'
 import { requestVa } from '@/shared/vaRequest'
 
 export default defineBackground(() => {
-  void prepareVaSessionCache().catch(() => undefined)
+  void prepareVaLocalCache().catch(() => undefined)
   let letterRefresh: Promise<VaDecisionLetterRefreshResult> | undefined
   async function refreshDecisionLetters(): Promise<VaDecisionLetterRefreshResult> {
     if (!await hasLocalDataConsent()) return { ok: false, error: 'Enable VA data access in Data controls to refresh letters.' }
     if (await readVaVaultStatus().catch(() => null) === 'locked') {
-      return { ok: false, error: 'Unlock saved VA data in Data controls to refresh letters.' }
+      return { ok: false, error: 'Enter your old passphrase once in Data controls to refresh letters.' }
     }
     const accountStore = { establishOwner: establishVaCacheOwner, checkEpoch: checkVaCacheEpoch }
     const request = (url: string) => requestVa(url, false, accountStore)
@@ -47,8 +48,7 @@ export default defineBackground(() => {
   }
 
   browser.storage.onChanged.addListener((changes, area) => {
-    if ((area === 'local' && (VA_DEVICE_CACHE_STORAGE_KEY in changes || PRIVACY_CONSENT_KEY in changes))
-      || (area === 'session' && (VA_DEVICE_CACHE_STORAGE_KEY in changes || changes[VA_VAULT_SESSION_KEY]?.newValue))) {
+    if (area === 'local' && (VA_DEVICE_CACHE_STORAGE_KEY in changes || PRIVACY_CONSENT_KEY in changes)) {
       scheduleApprovedClaimSync()
     }
   })
@@ -130,6 +130,10 @@ export default defineBackground(() => {
         try {
           if (typeof message.accountId !== 'string' || !message.accountId || !await hasCloudConsent('track', message.accountId)) {
             sendResponse({ ok: false, error: 'Use Save VA data to your VCH account in the extension’s VA Profile tab first.' })
+            return
+          }
+          if (await isVaDataHidden()) {
+            sendResponse({ ok: false, error: 'Open the VCH extension and unlock your saved VA data with your passkey.' })
             return
           }
           sendResponse(await readVaTrackBridgeCachePayload())

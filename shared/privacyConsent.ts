@@ -1,5 +1,6 @@
 import { readHubAccessToken } from './hubSessionRead'
 import { withVaVaultLock } from './vaLocalVault'
+import { VA_DATA_LOCK_CREDENTIAL_KEY, VA_DATA_LOCK_TRANSPORTS_KEY } from './vaDataPasskeyLock'
 
 export const PRIVACY_CONSENT_KEY = 'vch-privacy-consent-v1'
 export const HUB_BOOKMARK_CACHE_KEY = 'vch-hub-bookmarks-v1'
@@ -138,7 +139,8 @@ export function clearVaDataAndConsent() {
     // Revoke before removing data so an in-flight refresh cannot silently refill the cache.
     await browser.storage.local.remove(PRIVACY_CONSENT_KEY)
     const stored = await browser.storage.local.get(null)
-    await browser.storage.local.remove(Object.keys(stored).filter(key => key.startsWith('vch-va-') || key === HUB_BOOKMARK_CACHE_KEY))
+    await browser.storage.local.remove(Object.keys(stored).filter(key => key.startsWith('vch-va-') || key === HUB_BOOKMARK_CACHE_KEY
+      || key === VA_DATA_LOCK_CREDENTIAL_KEY || key === VA_DATA_LOCK_TRANSPORTS_KEY))
     await browser.storage.session?.clear()
   }))
 }

@@ -12,13 +12,17 @@ import ConnectionStatusBar from './components/ConnectionStatusBar.vue'
 import PopupUiScaleControl from './components/PopupUiScaleControl.vue'
 import PopupThemeToggle from './components/PopupThemeToggle.vue'
 import PopupExpandControl from './components/PopupExpandControl.vue'
-import { prepareVaSessionCache, readVaVaultStatus, VA_VAULT_CONFIG_KEY, VA_VAULT_SESSION_KEY, type VaVaultStatus } from '@/shared/vaLocalVault'
+import VaDataPasskeyGate from './components/VaDataPasskeyGate.vue'
+import { useVaDataPasskeyLock } from './composables/useVaDataPasskeyLock'
+import { prepareVaLocalCache, readVaVaultStatus, VA_VAULT_CONFIG_KEY, type VaVaultStatus } from '@/shared/vaLocalVault'
 
 const activeTab = ref('profile')
 const privacyReady = ref(false)
 const localConsent = ref(false)
 const vaultStatus = ref<VaVaultStatus | null>(null)
-const vaReady = computed(() => localConsent.value && (vaultStatus.value === 'session' || vaultStatus.value === 'unlocked'))
+const passkey = useVaDataPasskeyLock()
+const { ready: passkeyReady, hidden: vaDataHidden } = passkey
+const vaReady = computed(() => localConsent.value && vaultStatus.value === 'ready' && passkeyReady.value && !vaDataHidden.value)
 const privacyOpen = ref(false)
 const savingProfile = ref(false)
 const tracking = ref(false)
@@ -57,7 +61,10 @@ let storageRequest = 0
 async function refreshConsent() {
   const request = ++storageRequest
   const consent = await hasLocalDataConsent()
-  const status = consent ? await prepareVaSessionCache().then(readVaVaultStatus).catch(() => null) : null
+  const [status] = await Promise.all([
+    consent ? prepareVaLocalCache().then(readVaVaultStatus).catch(() => null) : null,
+    passkey.init()
+  ])
   if (request !== storageRequest) return
   localConsent.value = consent
   vaultStatus.value = status
@@ -67,11 +74,7 @@ onMounted(() => {
   void refreshConsent()
   void browser.runtime.sendMessage({ type: 'VCH_SYNC_APPROVED_VA_TRACK' }).catch(() => undefined)
   const onChanged = (changes: Record<string, Browser.storage.StorageChange>, area: string) => {
-    if (vaultStatus.value === 'unlocked' && area === 'session' && changes[VA_VAULT_SESSION_KEY] && !changes[VA_VAULT_SESSION_KEY].newValue) {
-      vaultStatus.value = 'locked'
-    }
-    if ((area === 'local' && (PRIVACY_CONSENT_KEY in changes || VA_VAULT_CONFIG_KEY in changes))
-      || (area === 'session' && VA_VAULT_SESSION_KEY in changes)) void refreshConsent()
+    if (area === 'local' && (PRIVACY_CONSENT_KEY in changes || VA_VAULT_CONFIG_KEY in changes)) void refreshConsent()
   }
   browser.storage.onChanged.addListener(onChanged)
   onUnmounted(() => browser.storage.onChanged.removeListener(onChanged))
@@ -172,10 +175,11 @@ const tabs = [
             @vault-changed="refreshConsent"
           />
           <div v-else-if="activeTab !== 'hub' && vaultStatus === 'locked'" class="space-y-3 py-3 text-sm">
-            <p class="text-muted">Your saved VA data is locked.</p>
-            <UButton @click="privacyOpen = true">Unlock in Data controls</UButton>
+            <p class="text-muted">An earlier version protected your saved VA data with a passphrase. Enter it once in Data controls to keep that data.</p>
+            <UButton @click="privacyOpen = true">Open Data controls</UButton>
           </div>
           <p v-else-if="activeTab !== 'hub' && !vaultStatus" role="alert" class="py-4 text-sm text-error">Could not access saved VA data. Reopen the extension and try again.</p>
+          <VaDataPasskeyGate v-else-if="activeTab !== 'hub' && passkeyReady && vaDataHidden" @privacy="privacyOpen = true" />
           <VaProfileTab
             v-if="vaReady"
             v-show="activeTab === 'profile' && !privacyOpen"

@@ -1,5 +1,14 @@
-export const RATINGS_LOCK_CREDENTIAL_KEY = 'vch_ratings_lock_credential_id'
-const STORAGE_CREDENTIAL_TRANSPORTS = 'vch_ratings_lock_credential_transports'
+// Optional passkey lock that hides saved VA data in the popup and from VCH pages until the
+// user opens it with Windows Hello, a device passkey, or a passkey saved in the browser.
+// It is a viewing gate: the data itself is not encrypted.
+
+/** Kept from the earlier ratings-only lock, so passkeys set up there keep working. */
+export const VA_DATA_LOCK_CREDENTIAL_KEY = 'vch_ratings_lock_credential_id'
+export const VA_DATA_LOCK_TRANSPORTS_KEY = 'vch_ratings_lock_credential_transports'
+/** Set while saved VA data is open. Session storage clears it when the browser closes or the extension reloads. */
+export const VA_DATA_UNLOCKED_SESSION_KEY = 'vch-va-passkey-unlocked-v1'
+/** Set when the user turns down the passkey offer. Kept from the ratings-only lock's offer. */
+export const VA_PASSKEY_OFFER_DISMISSED_KEY = 'vch-va-ratings-passkey-setup-dismissed'
 
 const DEFAULT_PASSKEY_TRANSPORTS: AuthenticatorTransport[] = [
   'internal',
@@ -9,8 +18,10 @@ const DEFAULT_PASSKEY_TRANSPORTS: AuthenticatorTransport[] = [
   'ble'
 ]
 
-export type RatingsLockStatus = {
+export type VaDataLockState = {
   hasCredential: boolean
+  unlocked: boolean
+  offerDismissed: boolean
 }
 
 function extensionRpId() {
@@ -49,7 +60,7 @@ function passkeyErrorMessage(error: unknown, fallback: string) {
       return 'This browser blocked the passkey request. Try Edge or Chrome, or choose a different passkey option.'
     }
     if (error.name === 'InvalidStateError') {
-      return 'A ratings passkey is already set up for this extension.'
+      return 'A passkey is already set up for this extension.'
     }
     if (error.message) return error.message
   }
@@ -77,43 +88,65 @@ function credentialTransports(credential: PublicKeyCredential) {
   return DEFAULT_PASSKEY_TRANSPORTS
 }
 
-export function isRatingsPasskeySupported() {
+function isCredentialId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0
+}
+
+export function isVaDataPasskeySupported() {
   return typeof PublicKeyCredential !== 'undefined'
     && typeof navigator.credentials?.create === 'function'
     && typeof navigator.credentials?.get === 'function'
 }
 
-export async function getRatingsLockStatus(): Promise<RatingsLockStatus> {
-  const stored = await browser.storage.local.get(RATINGS_LOCK_CREDENTIAL_KEY)
-  const credentialId = stored[RATINGS_LOCK_CREDENTIAL_KEY]
+export async function readVaDataLockState(): Promise<VaDataLockState> {
+  const [local, session] = await Promise.all([
+    browser.storage.local.get([VA_DATA_LOCK_CREDENTIAL_KEY, VA_PASSKEY_OFFER_DISMISSED_KEY]),
+    browser.storage.session.get(VA_DATA_UNLOCKED_SESSION_KEY)
+  ])
   return {
-    hasCredential: typeof credentialId === 'string' && credentialId.length > 0
+    hasCredential: isCredentialId(local[VA_DATA_LOCK_CREDENTIAL_KEY]),
+    unlocked: session[VA_DATA_UNLOCKED_SESSION_KEY] === true,
+    offerDismissed: local[VA_PASSKEY_OFFER_DISMISSED_KEY] === true
   }
 }
 
-export async function registerRatingsPasskeyLock() {
-  if (!isRatingsPasskeySupported()) {
+/** True when a passkey is set up and saved VA data has not been opened with it since the browser started. */
+export async function isVaDataHidden() {
+  const state = await readVaDataLockState()
+  return state.hasCredential && !state.unlocked
+}
+
+function markUnlocked() {
+  return browser.storage.session.set({ [VA_DATA_UNLOCKED_SESSION_KEY]: true })
+}
+
+export function lockVaData() {
+  return browser.storage.session.remove(VA_DATA_UNLOCKED_SESSION_KEY)
+}
+
+export function dismissVaPasskeyOffer() {
+  return browser.storage.local.set({ [VA_PASSKEY_OFFER_DISMISSED_KEY]: true })
+}
+
+export async function registerVaDataPasskey() {
+  if (!isVaDataPasskeySupported()) {
     throw new Error('Passkeys are not supported in this browser.')
   }
-
-  const challenge = crypto.getRandomValues(new Uint8Array(32))
-  const userId = crypto.getRandomValues(new Uint8Array(16))
-  const rpId = extensionRpId()
 
   let credential: PublicKeyCredential | null
 
   try {
     credential = await navigator.credentials.create({
       publicKey: {
-        challenge,
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
         rp: {
           name: 'VCH Web Extension',
-          id: rpId
+          id: extensionRpId()
         },
         user: {
-          id: userId,
-          name: 'vch-ratings-lock',
-          displayName: 'VCH disability ratings'
+          id: crypto.getRandomValues(new Uint8Array(16)),
+          name: 'vch-saved-va-data',
+          displayName: 'VCH saved VA data'
         },
         pubKeyCredParams: [
           { alg: -7, type: 'public-key' },
@@ -136,53 +169,55 @@ export async function registerRatingsPasskeyLock() {
   }
 
   await browser.storage.local.set({
-    [RATINGS_LOCK_CREDENTIAL_KEY]: bufferToBase64url(credential.rawId),
-    [STORAGE_CREDENTIAL_TRANSPORTS]: credentialTransports(credential)
+    [VA_DATA_LOCK_CREDENTIAL_KEY]: bufferToBase64url(credential.rawId),
+    [VA_DATA_LOCK_TRANSPORTS_KEY]: credentialTransports(credential)
   })
+  await markUnlocked()
 }
 
-export async function unlockRatingsWithPasskey() {
-  if (!isRatingsPasskeySupported()) {
+async function verifyVaDataPasskey() {
+  if (!isVaDataPasskeySupported()) {
     throw new Error('Passkeys are not supported in this browser.')
   }
 
   const stored = await browser.storage.local.get([
-    RATINGS_LOCK_CREDENTIAL_KEY,
-    STORAGE_CREDENTIAL_TRANSPORTS
+    VA_DATA_LOCK_CREDENTIAL_KEY,
+    VA_DATA_LOCK_TRANSPORTS_KEY
   ])
-  const credentialId = stored[RATINGS_LOCK_CREDENTIAL_KEY]
-  if (typeof credentialId !== 'string' || !credentialId) {
-    throw new Error('Set up a passkey before viewing ratings.')
+  const credentialId = stored[VA_DATA_LOCK_CREDENTIAL_KEY]
+  if (!isCredentialId(credentialId)) {
+    throw new Error('Set up a passkey first.')
   }
 
-  const transports = readCredentialTransports(stored[STORAGE_CREDENTIAL_TRANSPORTS])
-  const challenge = crypto.getRandomValues(new Uint8Array(32))
-  const rpId = extensionRpId()
-
+  let assertion: Credential | null
   try {
-    const assertion = await navigator.credentials.get({
+    assertion = await navigator.credentials.get({
       publicKey: {
-        challenge,
-        rpId,
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        rpId: extensionRpId(),
         allowCredentials: [{
           id: base64urlToBuffer(credentialId),
           type: 'public-key',
-          transports
+          transports: readCredentialTransports(stored[VA_DATA_LOCK_TRANSPORTS_KEY])
         }],
         userVerification: 'required',
         timeout: 60_000
       }
     })
-
-    return Boolean(assertion)
   } catch (error) {
     throw new Error(passkeyErrorMessage(error, 'Could not verify your passkey.'))
   }
+  if (!assertion) throw new Error('Passkey verification failed.')
 }
 
-export async function clearRatingsPasskeyLockCredential() {
-  await browser.storage.local.remove([
-    RATINGS_LOCK_CREDENTIAL_KEY,
-    STORAGE_CREDENTIAL_TRANSPORTS
-  ])
+export async function unlockVaDataWithPasskey() {
+  await verifyVaDataPasskey()
+  await markUnlocked()
+}
+
+/** Asks for the passkey first, so someone else using the browser cannot turn the lock off. */
+export async function removeVaDataPasskey() {
+  await verifyVaDataPasskey()
+  await browser.storage.local.remove([VA_DATA_LOCK_CREDENTIAL_KEY, VA_DATA_LOCK_TRANSPORTS_KEY])
+  await lockVaData()
 }
