@@ -76,8 +76,12 @@ const showApprovalCard = computed(() => approvalCardOpen.value ?? !approval.valu
 const passkeyOfferReady = computed(() => Boolean(accountId.value && trackOwnerEpoch.value) && !showApprovalCard.value)
 const lastSyncLabel = computed(() => formatLastSynced(lastSyncedAt.value))
 const autoSyncChecked = computed(() => approval.value
-  ? Boolean(trackOwnerEpoch.value && approval.value.autoSyncTrackOwnerEpoch === trackOwnerEpoch.value)
+  ? approval.value.autoSyncWhenVaLinked === true
+    || Boolean(trackOwnerEpoch.value && approval.value.autoSyncTrackOwnerEpoch === trackOwnerEpoch.value)
   : autoSyncChoice.value)
+const autoSyncDescription = computed(() => trackOwnerEpoch.value
+  ? 'Send changes from this VA.gov account to the VCH account shown above. Ratings and letters require a manual save.'
+  : 'Starts when you sign in to VA.gov in this browser: claims and appeals from that account go to the VCH account shown above. Ratings and letters require a manual save.')
 const approveLabel = computed(() => {
   if (importAfterApproval.value && selectedLetters.value.length) return 'Approve and import selected letters'
   if (props.trackAfterSave && hasTrack.value) return 'Approve and open Claim Tracker'
@@ -224,10 +228,11 @@ function importSelectedLetters() {
 function applyAutoSync(enabled: boolean) {
   const ownerEpoch = trackOwnerEpoch.value
   return updateApproval(async id => {
-    if (enabled && (!ownerEpoch || !await checkVaCacheEpoch(ownerEpoch))) {
-      throw new Error('Refresh your claims on VA.gov before turning on automatic uploads.')
-    }
-    await setVaProfileTrackAutoSync(id, enabled ? ownerEpoch : null)
+    if (!enabled) return setVaProfileTrackAutoSync(id, null)
+    // No VA.gov account read in this browser yet: start with the first one that is.
+    if (!ownerEpoch) return setVaProfileTrackAutoSync(id, 'when-linked')
+    if (!await checkVaCacheEpoch(ownerEpoch)) throw new Error('Refresh your claims on VA.gov before turning on automatic uploads.')
+    await setVaProfileTrackAutoSync(id, ownerEpoch)
   })
 }
 
@@ -360,9 +365,9 @@ async function save(scope: 'all' | 'track' | 'letters' = 'all'): Promise<boolean
       <UCheckbox
         v-if="accountId && !trackAfterSave"
         :model-value="autoSyncChecked"
-        :disabled="syncBusy || !trackOwnerEpoch"
+        :disabled="syncBusy"
         label="Automatically upload claims and appeals"
-        :description="trackOwnerEpoch ? 'Send changes from this VA.gov account to the VCH account shown above. Ratings and letters require a manual save.' : 'Refresh your claims on VA.gov to enable automatic uploads for that account.'"
+        :description="autoSyncDescription"
         @update:model-value="setAutoSync($event === true)"
       />
       <p v-if="importAfterApproval" class="text-sm font-medium">Import {{ selectedLetters.length }} selected {{ selectedLetters.length === 1 ? 'letter' : 'letters' }} after approving.</p>

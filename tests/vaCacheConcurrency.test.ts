@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyVaCacheMutation, establishVaCacheOwner, isRecentVaDeviceSync, readVaDeviceCache, VA_CACHE_OWNER_KEY, VA_DEVICE_CACHE_STORAGE_KEY } from '../shared/vaDeviceCache'
-import { hasLocalDataConsent } from '../shared/privacyConsent'
+import { bindPendingVaTrackAutoSync, hasLocalDataConsent } from '../shared/privacyConsent'
 import { discardLegacyVaVault, prepareVaLocalCache, readVaVaultRecord, readVaVaultStatus, unlockLegacyVaVault, VA_VAULT_CONFIG_KEY } from '../shared/vaLocalVault'
 
-vi.mock('../shared/privacyConsent', () => ({ hasLocalDataConsent: vi.fn(async () => true), revokeCloudConsent: vi.fn() }))
+vi.mock('../shared/privacyConsent', () => ({ bindPendingVaTrackAutoSync: vi.fn(), hasLocalDataConsent: vi.fn(async () => true), revokeCloudConsent: vi.fn() }))
 let stored: Record<string, unknown>
 let session: Record<string, unknown>
 const passphrase = 'synthetic-test-passphrase'
@@ -98,6 +98,15 @@ describe('VA cache correctness', () => {
     expect(await applyVaCacheMutation({ field: 'claims', value: [{ id: 'old-private-claim' }], ownerEpoch: 'epoch-a' })).toBe(false)
     expect(await applyVaCacheMutation({ field: 'claims', value: [{ id: 'new-claim' }], ownerEpoch: epoch })).toBe(true)
     expect((await readVaDeviceCache()).claims.map(row => row.id)).toEqual(['new-claim'])
+  })
+
+  it('attaches a pending automatic upload to the VA.gov account it reads', async () => {
+    expect(await establishVaCacheOwner('account-a')).toBe('epoch-a')
+    expect(bindPendingVaTrackAutoSync).toHaveBeenLastCalledWith('epoch-a')
+    replaceAll(stored, {})
+    const epoch = await establishVaCacheOwner('account-first')
+    expect(epoch).toBeTruthy()
+    expect(bindPendingVaTrackAutoSync).toHaveBeenLastCalledWith(epoch)
   })
 
   it('caches the letter index for its verified VA account without refreshing other datasets', async () => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { acceptLocalDataAccess, approveVaProfileCloudSave, clearVaDataAndConsent, hasCloudConsent, hasLocalDataConsent, hasVaProfileCloudApproval, PRIVACY_CONSENT_KEY, readVaProfileCloudApproval, revokeCloudConsent, revokeVaProfileCloudApproval, setVaProfileTrackAutoSync } from '../shared/privacyConsent'
+import { acceptLocalDataAccess, approveVaProfileCloudSave, bindPendingVaTrackAutoSync, clearVaDataAndConsent, hasCloudConsent, hasLocalDataConsent, hasVaProfileCloudApproval, PRIVACY_CONSENT_KEY, readVaProfileCloudApproval, revokeCloudConsent, revokeVaProfileCloudApproval, setVaProfileTrackAutoSync } from '../shared/privacyConsent'
 import { readHubAccessToken } from '../shared/hubSessionRead'
 
 vi.mock('../shared/hubSessionRead', () => ({ readHubAccessToken: vi.fn() }))
@@ -55,6 +55,23 @@ describe('separate local and cloud permission', () => {
     expect(await readVaProfileCloudApproval('account-a')).toEqual({ acceptedAt })
     await setVaProfileTrackAutoSync('account-a', 'va-owner-epoch')
     expect(await readVaProfileCloudApproval('account-a')).toEqual({ acceptedAt, autoSyncTrackOwnerEpoch: 'va-owner-epoch' })
+    await setVaProfileTrackAutoSync('account-a', null)
+    expect(await readVaProfileCloudApproval('account-a')).toEqual({ acceptedAt })
+  })
+
+  it('attaches automatic uploads chosen before VA.gov sign-in to the first VA account read', async () => {
+    await acceptLocalDataAccess()
+    await approveVaProfileCloudSave('account-a')
+    const { acceptedAt } = (await readVaProfileCloudApproval('account-a'))!
+    await setVaProfileTrackAutoSync('account-a', 'when-linked')
+    expect(await readVaProfileCloudApproval('account-a')).toEqual({ acceptedAt, autoSyncWhenVaLinked: true })
+
+    await bindPendingVaTrackAutoSync('first-va-owner')
+    expect(await readVaProfileCloudApproval('account-a')).toEqual({ acceptedAt, autoSyncTrackOwnerEpoch: 'first-va-owner' })
+    await bindPendingVaTrackAutoSync('another-va-owner')
+    expect((await readVaProfileCloudApproval('account-a'))?.autoSyncTrackOwnerEpoch).toBe('first-va-owner')
+
+    await setVaProfileTrackAutoSync('account-a', 'when-linked')
     await setVaProfileTrackAutoSync('account-a', null)
     expect(await readVaProfileCloudApproval('account-a')).toEqual({ acceptedAt })
   })

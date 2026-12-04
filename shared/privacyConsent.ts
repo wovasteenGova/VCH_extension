@@ -5,7 +5,12 @@ import { VA_DATA_LOCK_CREDENTIAL_KEY, VA_DATA_LOCK_TRANSPORTS_KEY } from './vaDa
 export const PRIVACY_CONSENT_KEY = 'vch-privacy-consent-v1'
 export const HUB_BOOKMARK_CACHE_KEY = 'vch-hub-bookmarks-v1'
 export type CloudScope = 'track' | 'ratings' | 'letters'
-export type VaProfileCloudApproval = { acceptedAt: string, autoSyncTrackOwnerEpoch?: string }
+/**
+ * autoSyncTrackOwnerEpoch: auto-upload claims and appeals from this VA.gov account (its cache owner epoch).
+ * autoSyncWhenVaLinked: auto-upload was chosen before any VA.gov account was read in this browser;
+ * it attaches to the first one read (see bindPendingVaTrackAutoSync). Nothing uploads until then.
+ */
+export type VaProfileCloudApproval = { acceptedAt: string, autoSyncTrackOwnerEpoch?: string, autoSyncWhenVaLinked?: true }
 type Consent = {
   localAcceptedAt?: string
   cloud?: Partial<Record<CloudScope, { accountId: string, acceptedAt: string }>>
@@ -51,7 +56,9 @@ function profileApproval(consent: Consent, accountId: string): VaProfileCloudApp
   if (!consent.localAcceptedAt || !acceptedAt || !(time > 0 && time <= Date.now())) return null
   // Earlier approvals can still authorize manual saves. Auto-sync needs a VA cache owner.
   const ownerEpoch = typeof stored === 'object' ? stored.autoSyncTrackOwnerEpoch : undefined
-  return typeof ownerEpoch === 'string' && ownerEpoch ? { acceptedAt, autoSyncTrackOwnerEpoch: ownerEpoch } : { acceptedAt }
+  if (typeof ownerEpoch === 'string' && ownerEpoch) return { acceptedAt, autoSyncTrackOwnerEpoch: ownerEpoch }
+  if (typeof stored === 'object' && stored.autoSyncWhenVaLinked === true) return { acceptedAt, autoSyncWhenVaLinked: true }
+  return { acceptedAt }
 }
 
 export async function readVaProfileCloudApproval(accountId: string) {
@@ -105,13 +112,37 @@ export function approveVaProfileCloudSave(accountId: string) {
   })
 }
 
-export function setVaProfileTrackAutoSync(accountId: string, ownerEpoch: string | null) {
+/** ownerEpoch: the VA.gov account to upload from; 'when-linked': the first one read in this browser; null: off. */
+export function setVaProfileTrackAutoSync(accountId: string, ownerEpoch: string | 'when-linked' | null) {
   return updateAccountApproval(accountId, consent => {
     const approval = profileApproval(consent, accountId)
     if (!approval) throw new Error('Approve sync for this account first.')
-    if (approval.autoSyncTrackOwnerEpoch === (ownerEpoch ?? undefined)) return consent
-    const next = ownerEpoch ? { ...approval, autoSyncTrackOwnerEpoch: ownerEpoch } : { acceptedAt: approval.acceptedAt }
+    const { acceptedAt } = approval
+    const next: VaProfileCloudApproval = ownerEpoch === 'when-linked'
+      ? { acceptedAt, autoSyncWhenVaLinked: true }
+      : ownerEpoch ? { acceptedAt, autoSyncTrackOwnerEpoch: ownerEpoch } : { acceptedAt }
+    if (approval.autoSyncTrackOwnerEpoch === next.autoSyncTrackOwnerEpoch
+      && approval.autoSyncWhenVaLinked === next.autoSyncWhenVaLinked) return consent
     return { ...consent, profileApprovals: { ...consent.profileApprovals, [accountId]: next } }
+  })
+}
+
+/**
+ * Attach auto-upload chosen before VA.gov sign-in to the VA.gov account just read. Safe for the
+ * first account only: a different VA.gov account later clears the cache and revokes every approval.
+ */
+export function bindPendingVaTrackAutoSync(ownerEpoch: string) {
+  return withConsentWrite(async () => {
+    const consent = await readConsent()
+    const approvals = { ...consent.profileApprovals }
+    let changed = false
+    for (const accountId of Object.keys(approvals)) {
+      const approval = profileApproval(consent, accountId)
+      if (!approval?.autoSyncWhenVaLinked) continue
+      approvals[accountId] = { acceptedAt: approval.acceptedAt, autoSyncTrackOwnerEpoch: ownerEpoch }
+      changed = true
+    }
+    if (changed) await browser.storage.local.set({ [PRIVACY_CONSENT_KEY]: { ...consent, profileApprovals: approvals } })
   })
 }
 

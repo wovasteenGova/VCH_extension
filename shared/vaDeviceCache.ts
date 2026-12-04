@@ -1,4 +1,4 @@
-import { hasLocalDataConsent, revokeCloudConsent } from './privacyConsent'
+import { bindPendingVaTrackAutoSync, hasLocalDataConsent, revokeCloudConsent } from './privacyConsent'
 import { currentVaCacheEpoch } from './vaAccount'
 import type { ParsedVaAppeal } from './vaAppealParse'
 import type { VaLetterIndexRow } from './vaClaimLetters'
@@ -174,14 +174,19 @@ export function establishVaCacheOwner(accountId: string): Promise<string | null>
     if (!await hasLocalDataConsent() || !/^[a-z0-9-]{8,100}$/i.test(accountId)
       || await readVaVaultStatus() === 'locked') return null
     const owner = await readVaVaultRecord<CacheOwner>(VA_CACHE_OWNER_KEY)
-    if (owner?.accountId === accountId && typeof owner.epoch === 'string') return owner.epoch
+    if (owner?.accountId === accountId && typeof owner.epoch === 'string') {
+      await bindPendingVaTrackAutoSync(owner.epoch)
+      return owner.epoch
+    }
     const [local, session] = await Promise.all([browser.storage.local.get(null), browser.storage.session.get(null)])
     if (owner || local[CACHE_KEY] || session[CACHE_KEY]) await revokeCloudConsent()
     const receipts = Object.keys({ ...local, ...session }).filter(name => name.startsWith('vch-va-letter-status:') || name.startsWith('vch-va-profile-sync:'))
     await browser.storage.local.remove([CACHE_KEY, ...receipts])
     await browser.storage.session.remove([CACHE_KEY, ...receipts])
     const epoch = crypto.randomUUID()
-    return await writeVaVaultRecord(VA_CACHE_OWNER_KEY, { accountId, epoch }) ? epoch : null
+    if (!await writeVaVaultRecord(VA_CACHE_OWNER_KEY, { accountId, epoch })) return null
+    await bindPendingVaTrackAutoSync(epoch)
+    return epoch
   })).catch(() => null)
   writes = next
   return next
