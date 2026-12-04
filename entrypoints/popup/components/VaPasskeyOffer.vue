@@ -2,6 +2,9 @@
 import DismissCloseButton from './DismissCloseButton.vue'
 import { useVaDataPasskeyLock } from '../composables/useVaDataPasskeyLock'
 
+// The parent decides when the offer fits: after VCH and VA.gov are both signed in,
+// and when no other card is asking for something.
+defineProps<{ available: boolean }>()
 const { ready, supported, hasCredential, offerDismissed, busy, lockError, setup, dismissOffer } = useVaDataPasskeyLock()
 const toast = useToast()
 
@@ -14,7 +17,7 @@ async function protect() {
 
 <template>
   <section
-    v-if="ready && supported && !hasCredential && !offerDismissed"
+    v-if="available && ready && supported && !hasCredential && !offerDismissed"
     class="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3"
     aria-labelledby="va-passkey-offer-heading"
   >

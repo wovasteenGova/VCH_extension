@@ -35,6 +35,8 @@ const updatingApproval = ref(false)
 const lastSyncedAt = ref<string | null>(null)
 const importedLetterKeys = ref<string[]>([])
 const includeTrack = ref(true)
+/** The auto-upload choice made before approving; applied right after the first save. */
+const autoSyncChoice = ref(false)
 const track = shallowRef<VaTrackBridgeCachePayload | null>(null)
 const trackOwnerEpoch = ref<string | null>(null)
 const saving = ref(false)
@@ -69,7 +71,18 @@ const trackSummary = computed(() => {
 })
 const canSave = computed(() => Boolean(accountId.value && ((includeTrack.value && hasTrack.value) || ratingsReady.value || selectedLetters.value.length)))
 const showApprovalCard = computed(() => approvalCardOpen.value ?? !approval.value)
+// Offer the passkey once VCH is signed in and a VA.gov account has been read in this
+// browser (it sets the cache owner), and only after the sync card is out of the way.
+const passkeyOfferReady = computed(() => Boolean(accountId.value && trackOwnerEpoch.value) && !showApprovalCard.value)
 const lastSyncLabel = computed(() => formatLastSynced(lastSyncedAt.value))
+const autoSyncChecked = computed(() => approval.value
+  ? Boolean(trackOwnerEpoch.value && approval.value.autoSyncTrackOwnerEpoch === trackOwnerEpoch.value)
+  : autoSyncChoice.value)
+const approveLabel = computed(() => {
+  if (importAfterApproval.value && selectedLetters.value.length) return 'Approve and import selected letters'
+  if (props.trackAfterSave && hasTrack.value) return 'Approve and open Claim Tracker'
+  return canSave.value ? 'Approve and save to my VCH account' : 'Approve sync'
+})
 const lastSaveTitle = ref<string | null>(null)
 
 const syncFlash = computed(() => {
@@ -176,17 +189,27 @@ async function updateApproval(action: (accountId: string) => Promise<void>) {
   }
 }
 
+// One confirm: approve this VCH account, save what the card lists, then close the card.
 async function approveSync() {
   approvalCardOpen.value = true
   const requestedAccount = accountId.value
   const approved = await updateApproval(approveVaProfileCloudSave)
   if (!approved || requestedAccount !== accountId.value) return
+  const autoSync = autoSyncChoice.value
+  autoSyncChoice.value = false
   if (importAfterApproval.value) {
     importAfterApproval.value = false
     await save('letters')
-  } else if (props.trackAfterSave && hasTrack.value) {
-    await save('track')
+  } else if (props.trackAfterSave) {
+    if (hasTrack.value) await save('track')
+  } else if (canSave.value) {
+    await save('all')
+  } else {
+    toast.add({ title: 'Sync approved', description: 'Nothing to send yet. Save from VA Profile once your VA data loads.', color: 'success', duration: 6000 })
+    dismissApprovalCard()
   }
+  // After the save, so the first upload is not sent twice.
+  if (autoSync) await applyAutoSync(true)
 }
 
 function importSelectedLetters() {
@@ -198,14 +221,19 @@ function importSelectedLetters() {
   }
 }
 
-function setAutoSync(enabled: boolean) {
+function applyAutoSync(enabled: boolean) {
   const ownerEpoch = trackOwnerEpoch.value
-  void updateApproval(async id => {
+  return updateApproval(async id => {
     if (enabled && (!ownerEpoch || !await checkVaCacheEpoch(ownerEpoch))) {
       throw new Error('Refresh your claims on VA.gov before turning on automatic uploads.')
     }
     await setVaProfileTrackAutoSync(id, enabled ? ownerEpoch : null)
   })
+}
+
+function setAutoSync(enabled: boolean) {
+  if (approval.value) void applyAutoSync(enabled)
+  else autoSyncChoice.value = enabled
 }
 
 async function revokeApproval() {
@@ -300,7 +328,7 @@ async function save(scope: 'all' | 'track' | 'letters' = 'all'): Promise<boolean
         <UButton size="xs" variant="ghost" icon="i-lucide-settings-2" :disabled="updatingApproval" @click="$emit('privacy')">Data controls</UButton>
       </div>
     </div>
-    <VaPasskeyOffer />
+    <VaPasskeyOffer :available="passkeyOfferReady" />
     <section v-if="showApprovalCard" id="va-profile-sync-card" ref="approvalCard" class="space-y-3 rounded-lg border border-default bg-elevated/30 p-3" aria-labelledby="save-va-data-heading">
       <div class="flex items-start justify-between gap-2">
         <h3 id="save-va-data-heading" class="text-base font-semibold text-highlighted">Save VA data to your VCH account</h3>
@@ -326,10 +354,12 @@ async function save(scope: 'all' | 'track' | 'letters' = 'all'): Promise<boolean
         </div>
         <DismissCloseButton label="Dismiss save summary" @click="clearSyncFlash" />
       </div>
-      <p class="text-sm text-muted">Confirm this is the VCH account you want to send your VA data to. Approval lets you save claims, appeals, unlocked ratings, profile details, and selected claim letters.</p>
+      <p v-if="!approval" class="text-sm text-muted">{{ accountId
+        ? 'Confirm this is the VCH account you want to send your VA data to. Approving saves what is listed below now, and later saves will not ask again.'
+        : 'Confirm this is the VCH account you want to send your VA data to. Approval lets you save claims, appeals, ratings, profile details, and selected claim letters.' }}</p>
       <UCheckbox
-        v-if="approval && !trackAfterSave"
-        :model-value="Boolean(trackOwnerEpoch && approval.autoSyncTrackOwnerEpoch === trackOwnerEpoch)"
+        v-if="accountId && !trackAfterSave"
+        :model-value="autoSyncChecked"
         :disabled="syncBusy || !trackOwnerEpoch"
         label="Automatically upload claims and appeals"
         :description="trackOwnerEpoch ? 'Send changes from this VA.gov account to the VCH account shown above. Ratings and letters require a manual save.' : 'Refresh your claims on VA.gov to enable automatic uploads for that account.'"
@@ -337,9 +367,9 @@ async function save(scope: 'all' | 'track' | 'letters' = 'all'): Promise<boolean
       />
       <p v-if="importAfterApproval" class="text-sm font-medium">Import {{ selectedLetters.length }} selected {{ selectedLetters.length === 1 ? 'letter' : 'letters' }} after approving.</p>
       <p v-else-if="trackAfterSave" class="text-sm font-medium">Sync your claims and appeals to open Claim Tracker.</p>
-      <UCheckbox v-if="approval && hasTrack && !trackAfterSave" v-model="includeTrack" :disabled="syncBusy" :label="`Include ${trackSummary} in this save`" />
-      <p v-if="approval && !trackAfterSave" class="text-sm">{{ ratingsReady ? 'Ratings and profile included.' : 'Unlock ratings in the Ratings tab to include them.' }} {{ selectedLetters.length }} claim letter{{ selectedLetters.length === 1 ? '' : 's' }} selected.</p>
-      <div v-if="approval && !trackAfterSave && previewItems.length" class="rounded-md border border-default p-2.5">
+      <UCheckbox v-if="accountId && hasTrack && !trackAfterSave" v-model="includeTrack" :disabled="syncBusy" :label="`Include ${trackSummary} in this save`" />
+      <p v-if="accountId && !trackAfterSave" class="text-sm">{{ ratingsReady ? 'Ratings and profile included.' : 'Ratings have not loaded from VA.gov yet, so they are not included.' }} {{ selectedLetters.length }} claim letter{{ selectedLetters.length === 1 ? '' : 's' }} selected.</p>
+      <div v-if="accountId && !trackAfterSave && previewItems.length" class="rounded-md border border-default p-2.5">
         <button type="button" class="flex w-full items-center justify-between text-left text-sm font-medium" :aria-expanded="previewOpen" @click="previewOpen = !previewOpen">
           Will send to your VCH account ({{ previewItems.length }} profile items)
           <UIcon :name="previewOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" class="size-4" />
@@ -348,7 +378,7 @@ async function save(scope: 'all' | 'track' | 'letters' = 'all'): Promise<boolean
           <li v-for="item in previewItems" :key="item.id">{{ item.label }}<span v-if="item.detail">: {{ item.detail }}</span></li>
         </ul>
       </div>
-      <UButton v-if="accountId && !approval" block icon="i-lucide-circle-check" :loading="updatingApproval || saving" :disabled="tracking" @click="approveSync">{{ importAfterApproval && selectedLetters.length ? 'Approve and import selected letters' : trackAfterSave && hasTrack ? 'Approve and open Claim Tracker' : 'Approve sync' }}</UButton>
+      <UButton v-if="accountId && !approval" block icon="i-lucide-circle-check" :loading="updatingApproval || saving" :disabled="tracking" @click="approveSync">{{ approveLabel }}</UButton>
       <template v-else-if="approval">
         <UButton block icon="i-lucide-cloud-upload" :loading="saving" :disabled="!(trackAfterSave ? hasTrack : canSave) || syncBusy" @click="save(trackAfterSave ? 'track' : 'all')">{{ trackAfterSave ? 'Save and open Claim Tracker' : 'Save to my VCH account' }}</UButton>
         <UButton size="sm" variant="ghost" color="error" :disabled="syncBusy" @click="revokeApproval">Revoke sync approval</UButton>
