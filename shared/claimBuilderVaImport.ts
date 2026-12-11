@@ -13,6 +13,8 @@ export type ClaimBuilderVaImportPayload = {
     rating: number | null
     diagnosticCode?: string
     effectiveDate?: string
+    /** VA.gov's static indicator; left out when VA.gov did not report one. */
+    static?: boolean
   }>
   profile?: ParsedVaUserProfileForImport
 }
@@ -46,7 +48,8 @@ export function buildClaimBuilderVaImportPayload(input: {
       name: row.name,
       rating: row.rating,
       diagnosticCode: row.diagnosticCode,
-      effectiveDate: row.effectiveDate
+      effectiveDate: row.effectiveDate,
+      ...(typeof row.static === 'boolean' ? { static: row.static } : {})
     })),
     ...(input.profile ? { profile: input.profile } : {})
   }
