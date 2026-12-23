@@ -1,7 +1,7 @@
 import { CLAIMBUILDER_URL } from './urls'
 import { readHubAccessToken, readHubSession } from './hubSessionRead'
 import { hasCloudConsent, hasLocalDataConsent } from './privacyConsent'
-import { decisionLetterKey, downloadVaDecisionLetter, type VaLetterIndexRow } from './vaClaimLetters'
+import { decisionLetterKey, downloadVaDecisionLetter, isVaExamResultRow, type VaLetterIndexRow } from './vaClaimLetters'
 import { readVaVaultRecord, withVaVaultLock, writeVaVaultRecord } from './vaLocalVault'
 
 const IMPORT_STATUS_CACHE_PREFIX = 'vch-va-letter-status:'
@@ -36,6 +36,11 @@ export async function fetchImportedDecisionLetterKeys(accountId: string): Promis
 export function decisionLetterFilename(row: VaLetterIndexRow) {
   const date = (row.letterDate ?? row.documentDate ?? row.receivedAt ?? '').slice(0, 10).replace(/[^0-9-]/g, '')
   const id = (row.documentUuid ?? row.documentId ?? row.id ?? 'letter').replace(/[^a-z0-9-]/gi, '').slice(0, 80)
+  if (isVaExamResultRow(row)) {
+    // The version keeps two PDFs of the same exam from sharing a file name in the library.
+    const version = (row.documentVersion ?? '').replace(/[^a-z0-9]/gi, '').slice(0, 8)
+    return `VA-exam-results${date ? `-${date}` : ''}-${id}${version ? `-${version}` : ''}.pdf`
+  }
   return `VA-letter${date ? `-${date}` : ''}-${id}.pdf`
 }
 
@@ -52,7 +57,7 @@ export async function sendDecisionLetterToVch(row: VaLetterIndexRow, accountId: 
   const bytes = Uint8Array.from(data, char => char.charCodeAt(0))
   const form = new FormData()
   form.append('file', new Blob([bytes], { type: 'application/pdf' }), decisionLetterFilename(row))
-  form.append('documentTypeHint', 'va_decision')
+  form.append('documentTypeHint', isVaExamResultRow(row) ? 'c_and_p_exam' : 'va_decision')
   form.append('uploadPurpose', 'library')
   form.append('vaDecisionLetterKey', decisionLetterKey(row))
   const controller = new AbortController()
@@ -64,7 +69,7 @@ export async function sendDecisionLetterToVch(row: VaLetterIndexRow, accountId: 
     })
     const body = await response.json().catch(() => null)
     if (!response.ok || !body?.document?.id) {
-      throw new Error(response.status === 401 ? 'Your VCH sign-in expired. Sign in and try again.' : body?.message ?? body?.statusMessage ?? `VCH could not save this letter (${response.status}).`)
+      throw new Error(response.status === 401 ? 'Your VCH sign-in expired. Sign in and try again.' : body?.message ?? body?.statusMessage ?? `VCH could not save this document (${response.status}).`)
     }
     return { documentId: body.document.id as string, duplicate: body.duplicate === true }
   } catch (error) {

@@ -60,7 +60,7 @@ async function removePasskey() {
       <h2 id="privacy-heading" class="text-base font-semibold text-highlighted">Your VA data and privacy</h2>
       <DismissCloseButton v-if="accepted" label="Close privacy settings" @click="emit('close')" />
     </div>
-    <p>With your permission, VCH reads claims, appeals, disability ratings, and profile details from your existing VA.gov session. Opening Letters refreshes claim letter metadata from VA.gov. Profile details can include your name, birth date, phone, service history, and the last four digits of your SSN.</p>
+    <p>With your permission, VCH reads claims, appeals, disability ratings, and profile details from your existing VA.gov session. Opening Letters refreshes your list of claim letters and C&amp;P exam results from VA.gov. The PDFs, which can hold medical details, are sent to VCH only when you select them and import. Profile details can include your name, birth date, phone, service history, and the last four digits of your SSN.</p>
     <p>Saved VA data stays in this browser after it restarts, until you clear it here. To keep others who use this browser from opening it, lock it with a passkey.</p>
     <p>Your VA password and VA session cookies are never sent to VCH. Optional imports use your VCH sign-in to authenticate requests to your account. With sync approval and auto-sync enabled, claims and appeals sync when they change. Ratings and selected PDFs are saved when you choose Save.</p>
     <template v-if="!accepted">

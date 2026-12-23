@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { vaFetch } from '../shared/vaClient'
 import { fetchBinaryViaVaGovTab } from '../shared/vaGovTabFetch'
-import { buildDecisionLetterUploadsForTrack, isDecisionLetterRow, listVaDecisionLetters, rowFromClaimLetterEntry, downloadVaDecisionLetter, vaLetterIndexCategory, vaLetterListPriority } from '../shared/vaClaimLetters'
-import { fetchImportedDecisionLetterKeys, sendDecisionLetterToVch } from '../shared/decisionLetterImport'
+import { buildDecisionLetterUploadsForTrack, decisionLetterKey, fetchVaDecisionLetterIndex, isDecisionLetterRow, listVaDecisionLetters, rowFromClaimLetterEntry, rowFromExamResultEntry, downloadVaDecisionLetter, vaLetterIndexCategory, vaLetterListPriority } from '../shared/vaClaimLetters'
+import { decisionLetterFilename, fetchImportedDecisionLetterKeys, sendDecisionLetterToVch } from '../shared/decisionLetterImport'
 import { hasCloudConsent } from '../shared/privacyConsent'
 
 vi.mock('../shared/vaClient', () => ({ vaFetch: vi.fn() }))
@@ -14,6 +14,24 @@ vi.mock('../shared/hubSessionRead', () => ({
 vi.mock('../shared/privacyConsent', () => ({ hasCloudConsent: vi.fn(async () => false) }))
 
 const entry = (id: string, docType: number) => ({ documentId: id, docType, receivedAt: '2026-10-22' })
+
+const EXAM_SWITCH = 'https://api.va.gov/v0/feature_toggles?features=cst_surface_dbqs'
+const EXAM_LIST = 'https://api.va.gov/v0/dbqs'
+const examEntry = (documentId: string, documentVersion = 'v1', uploadedDatetime = '2026-11-20T15:00:00Z') =>
+  ({ id: documentId, type: 'dbq', attributes: { documentId, documentVersion, uploadedDatetime } })
+
+type FakeReply = { ok: boolean, status: number, data?: unknown, error?: string, ownerEpoch?: string }
+/** A pretend VA.gov: one decision letter, plus whatever the exam switch and exam list should say. */
+function fakeVa(replies: { switchedOn?: boolean, switchReply?: FakeReply, exams?: FakeReply } = {}) {
+  const asked: string[] = []
+  const fetchPage = vi.fn(async (url: string) => {
+    asked.push(url)
+    if (url === EXAM_SWITCH) return replies.switchReply ?? { ok: true, status: 200, ownerEpoch: 'a', data: { data: { features: [{ name: 'cst_surface_dbqs', value: replies.switchedOn ?? true }] } } }
+    if (url === EXAM_LIST) return replies.exams ?? { ok: true, status: 200, ownerEpoch: 'a', data: { data: [examEntry('exam-1')] } }
+    return { ok: true, status: 200, ownerEpoch: 'a', data: { data: [entry('request', 34), entry('one', 184)] } }
+  })
+  return { fetchPage: fetchPage as never, asked }
+}
 
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(hasCloudConsent).mockResolvedValue(false) })
 
@@ -52,6 +70,7 @@ describe('VA decision-letter discovery and import', () => {
 
   it('accepts an explicit empty list and rejects a successful HTTP response with a VA error', async () => {
     vi.mocked(vaFetch).mockResolvedValueOnce({ ok: true, status: 200, data: { data: [] } })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { data: { features: [] } } })
       .mockResolvedValueOnce({ ok: true, status: 200, data: { data: [], errors: [{ title: 'Session expired' }] } })
     await expect(listVaDecisionLetters()).resolves.toEqual([])
     await expect(listVaDecisionLetters()).rejects.toThrow('valid claim letter list')
@@ -116,5 +135,78 @@ describe('VA decision-letter discovery and import', () => {
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
     await expect(sendDecisionLetterToVch(rowFromClaimLetterEntry(entry('one', 184))!, 'account-a')).rejects.toThrow('session changed')
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('VA claim exam results', () => {
+  const exam = () => rowFromExamResultEntry(examEntry('{doc-1}', '{ver-1}'))!
+
+  it('lists exam results after decisions and before other letters', async () => {
+    const { rows, examsUnavailable } = await fetchVaDecisionLetterIndex(fakeVa().fetchPage)
+    expect(rows.map(vaLetterIndexCategory)).toEqual(['decision', 'exam_results', 'correspondence'])
+    expect(rows[1]).toMatchObject({ documentTypeLabel: 'Claim exam results', letterDate: '2026-11-20T15:00:00Z' })
+    expect(isDecisionLetterRow(rows[1]!)).toBe(false)
+    expect(examsUnavailable).toBe(false)
+  })
+
+  it('does not ask VA for exam results until VA turns them on for the veteran', async () => {
+    const va = fakeVa({ switchedOn: false })
+    const { rows, examsUnavailable } = await fetchVaDecisionLetterIndex(va.fetchPage)
+    expect(rows).toHaveLength(2)
+    expect(examsUnavailable).toBe(false)
+    expect(va.asked).not.toContain(EXAM_LIST)
+  })
+
+  it.each([
+    ['the switch cannot be read', { switchReply: { ok: false, status: 500, error: 'VA API returned 500' } }],
+    ['the exam list fails', { exams: { ok: false, status: 503, error: 'VA API returned 503' } }],
+    ['the exam list is not a list', { exams: { ok: true, status: 200, ownerEpoch: 'a', data: { data: null } } }]
+  ])('keeps the letters and says so when %s', async (_name, replies) => {
+    const { rows, examsUnavailable } = await fetchVaDecisionLetterIndex(fakeVa(replies).fetchPage)
+    expect(rows.map(row => row.documentUuid)).toEqual(['one', 'request'])
+    expect(examsUnavailable).toBe(true)
+  })
+
+  it('accepts a veteran with no exam results', async () => {
+    const { rows, examsUnavailable } = await fetchVaDecisionLetterIndex(fakeVa({ exams: { ok: true, status: 200, ownerEpoch: 'a', data: { data: [] } } }).fetchPage)
+    expect(rows).toHaveLength(2)
+    expect(examsUnavailable).toBe(false)
+  })
+
+  it('never mixes exam results from another VA account into the list', async () => {
+    const va = fakeVa({ exams: { ok: true, status: 200, ownerEpoch: 'b', data: { data: [examEntry('other')] } } })
+    await expect(fetchVaDecisionLetterIndex(va.fetchPage)).rejects.toThrow('VA.gov account changed')
+  })
+
+  it('skips entries without an ID or version and lists a repeated entry once', async () => {
+    const data = [examEntry('exam-1'), examEntry('exam-1'), examEntry('exam-1', 'v2'), { id: 'x', attributes: { documentId: 'x' } }, null]
+    const { rows } = await fetchVaDecisionLetterIndex(fakeVa({ exams: { ok: true, status: 200, ownerEpoch: 'a', data: { data } } }).fetchPage)
+    expect(rows.filter(row => row.kind).map(row => row.documentVersion)).toEqual(['v1', 'v2'])
+  })
+
+  it('gives each exam PDF a key and file name ClaimBuilder accepts', () => {
+    const uuid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+    const row = rowFromExamResultEntry(examEntry(`{${uuid}}`, `{${uuid}}`))!
+    expect(decisionLetterKey(row)).toBe(`exam_${uuid}_${uuid}:0`)
+    expect(decisionLetterKey(row)).toMatch(/^[A-Za-z0-9_-]{1,100}:[0-9]{1,6}$/)
+    expect(decisionLetterFilename(row)).toBe(`VA-exam-results-2026-11-20-${uuid}-aaaaaaaa.pdf`)
+    expect(decisionLetterKey(rowFromExamResultEntry(examEntry('a/b c', 'x'.repeat(200)))!)).toMatch(/^[A-Za-z0-9_-]{1,100}:[0-9]{1,6}$/)
+  })
+
+  it('downloads the PDF from the address VA.gov uses and files it as a C&P exam', async () => {
+    vi.mocked(hasCloudConsent).mockResolvedValue(true)
+    vi.mocked(fetchBinaryViaVaGovTab).mockResolvedValue({ ok: true, status: 200, base64: btoa('%PDF-1.7') })
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ document: { id: 'saved-id' } })))
+    vi.stubGlobal('fetch', fetch)
+    await sendDecisionLetterToVch(exam(), 'account-a')
+    expect(fetchBinaryViaVaGovTab).toHaveBeenCalledExactlyOnceWith('https://api.va.gov/v0/dbqs/%7Bdoc-1%7D/version/%7Bver-1%7D/download')
+    const body = fetch.mock.calls[0]![1].body as FormData
+    expect(body.get('documentTypeHint')).toBe('c_and_p_exam')
+    expect(body.get('vaDecisionLetterKey')).toBe('exam_doc-1_ver-1:0')
+  })
+
+  it('does not download an exam PDF before cloud consent', async () => {
+    await expect(sendDecisionLetterToVch(exam(), 'account-a')).rejects.toThrow('Confirm')
+    expect(fetchBinaryViaVaGovTab).not.toHaveBeenCalled()
   })
 })

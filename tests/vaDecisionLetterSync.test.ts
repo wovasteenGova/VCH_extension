@@ -20,7 +20,7 @@ const ownerEpoch = 'verified-epoch'
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('browser', { runtime: { sendMessage } })
-  vi.mocked(fetchVaDecisionLetterIndex).mockResolvedValue({ rows, ownerEpoch })
+  vi.mocked(fetchVaDecisionLetterIndex).mockResolvedValue({ rows, ownerEpoch, examsUnavailable: false })
   vi.mocked(isCurrentVaEpoch).mockResolvedValue(true)
   vi.mocked(saveVaLettersCache).mockResolvedValue(true)
   vi.mocked(hasLocalDataConsent).mockResolvedValue(true)
@@ -32,7 +32,7 @@ describe('VA decision letter refresh handoff', () => {
   it('loads and saves through the popup when the background supplies no reply', async () => {
     sendMessage.mockResolvedValue(undefined)
 
-    await expect(requestVaDecisionLetterRefresh()).resolves.toEqual({ ok: true, rows, ownerEpoch, saved: true })
+    await expect(requestVaDecisionLetterRefresh()).resolves.toEqual({ ok: true, rows, ownerEpoch, saved: true, examsUnavailable: false })
     expect(sendMessage).toHaveBeenCalledExactlyOnceWith({ type: REFRESH_VA_DECISION_LETTERS })
     expect(saveVaLettersCache).toHaveBeenCalledExactlyOnceWith(rows, ownerEpoch)
   })
@@ -55,8 +55,8 @@ describe('VA decision letter refresh handoff', () => {
 
   it('refetches when the account changes during the save without returning the old list', async () => {
     sendMessage.mockResolvedValue(undefined)
-    const replacement = { rows: [{ documentUuid: 'current-letter', document_type: '184' }], ownerEpoch: 'current-epoch' }
-    vi.mocked(fetchVaDecisionLetterIndex).mockResolvedValueOnce({ rows, ownerEpoch }).mockResolvedValueOnce(replacement)
+    const replacement = { rows: [{ documentUuid: 'current-letter', document_type: '184' }], ownerEpoch: 'current-epoch', examsUnavailable: true }
+    vi.mocked(fetchVaDecisionLetterIndex).mockResolvedValueOnce({ rows, ownerEpoch, examsUnavailable: false }).mockResolvedValueOnce(replacement)
     vi.mocked(isCurrentVaEpoch).mockResolvedValueOnce(false)
     vi.mocked(saveVaLettersCache).mockResolvedValueOnce(false)
 

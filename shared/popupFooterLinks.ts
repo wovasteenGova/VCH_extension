@@ -49,7 +49,7 @@ export const VA_QUICK_LINKS: PopupFooterLink[] = [
   {
     id: 'decision-letters',
     label: 'Download decision letters',
-    description: 'Claim and appeal decision letters on VA.gov',
+    description: 'Decision letters and some C&P exam results on VA.gov',
     url: VA_CLAIM_LETTERS_PAGE,
     icon: 'i-lucide-file-text'
   },
@@ -59,7 +59,7 @@ export const VA_QUICK_LINKS: PopupFooterLink[] = [
     description: 'VA Form 20-10206: claim file or C&P exam copies',
     url: 'https://www.va.gov/forms/20-10206/request-personal-records/introduction',
     icon: 'i-lucide-folder-search',
-    warning: 'A full C-file request can take a year or longer. If you only need C&P exam results, request those specifically to avoid unnecessary delay.'
+    warning: 'Did a contractor do your C&P exam? Check Your claim letters on VA.gov first. Some results show up there 30 days after the exam. If yours is not there, request the exam by itself: a full C-file can take a year or longer.'
   },
   {
     id: 'track-claims',

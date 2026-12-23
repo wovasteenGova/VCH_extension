@@ -4,7 +4,7 @@ This branch is a review candidate, not a submitted or approved store listing.
 
 ## Single purpose
 
-Help a signed-in veteran review their VA claims, ratings, and decision letters and, with explicit consent, import selected information into their private VCH account. Hub links and saved items support that same claims workflow.
+Help a signed-in veteran review their VA claims, ratings, decision letters, and claim exam results and, with explicit consent, import selected information into their private VCH account. Hub links and saved items support that same claims workflow.
 
 ## What changed in this audit
 
@@ -17,6 +17,14 @@ Help a signed-in veteran review their VA claims, ratings, and decision letters a
 - Added response timeouts, bounded JSON/PDF reads, PDF-header validation, and redirect rejection. Invalid sign-in HTML is never accepted as a successful API result.
 - Serialized cache writes in the service worker so ratings, claims, and appeals cannot overwrite one another's concurrent updates. Cache deletion notifies active views. A failed VA request is no longer reported as a fresh saved sync.
 - Corrected icon dimensions, fixed existing type errors, upgraded vulnerable build tools, and added repeatable checks before release artifacts are created.
+
+## Claim exam results (after 0.1.36)
+
+- VA.gov began listing some contractor C&P exams and DBQs as "Claim exam results" on its claim letters page in December 2026. The Letters tab lists them beside the letters, with the same select-then-import step and the same approval.
+- New read-only requests: `GET /v0/dbqs` (the list), `GET /v0/dbqs/:documentId/version/:version/download` (one PDF), and `GET /v0/feature_toggles?features=cst_surface_dbqs` (VA's own switch). The extension asks for the list only when that switch is on for the signed-in veteran.
+- No new permissions or hosts. The health information disclosure below now also covers exam PDFs the veteran chooses to import.
+- Imports use `c_and_p_exam` as the type hint and an `exam_…:0` ID. **ClaimBuilder must be live with exam result support first**; an older ClaimBuilder refuses these uploads.
+- Paths and field names were read from VA.gov's public page code, not from a live account. Before release, a veteran who can see "Claim exam results" on VA.gov needs to confirm the list matches and one PDF imports.
 
 ## Required dashboard disclosures
 
@@ -54,7 +62,7 @@ The ZIP is `.output/vch-extension-<version>-chrome.zip`. Upload that ZIP, never 
 For an authenticated acceptance test, use your own VA.gov and VCH accounts; never put veteran credentials in reviewer instructions or fixtures:
 
 1. Load the production build unpacked in a clean browser profile. Before local consent there must be no VA API calls. Confirm the disclosure is readable at all display sizes.
-2. Sign in on VA.gov normally. Open **VA Profile → Find decision letters**. Compare the available decisions against VA.gov's own claim letters page. Verify metadata with numeric `docType` and no label appears.
+2. Sign in on VA.gov normally. Open **VA Profile → Find decision letters**. Compare the available decisions and exam results against VA.gov's own claim letters page. Verify metadata with numeric `docType` and no label appears.
 3. Confirm no PDF downloads or VCH uploads happen just from finding, refreshing, switching tabs, or leaving an unchecked consent box.
 4. Select one letter, approve the disclosure, and send it. Confirm exactly that PDF appears in the correct VCH account's private library. Confirm its contents and scan/classification. An unrelated claim must not receive a link.
 5. Repeat the import to verify server deduplication; test a failed download, expired VCH sign-in, and partial multi-letter success. A failed import must not show “Saved.” Keep the extension window open until the server confirms; popup uploads are not durable background jobs.

@@ -39,6 +39,21 @@ describe('read-only VA request boundary', () => {
     expect(isAllowedVaRequest('https://api.va.gov/v0/claim_letters/uuid?document_type=invalid', 'GET', true)).toBe(false)
   })
 
+  it('allows only the exam results list, its PDFs, and the one VA switch that shows them', () => {
+    const list = 'https://api.va.gov/v0/dbqs'
+    const pdf = `${list}/%7Bdoc%7D/version/%7Bver%7D/download`
+    expect(isAllowedVaRequest(list)).toBe(true)
+    expect(isAllowedVaRequest(pdf, 'GET', true)).toBe(true)
+    expect(isAllowedVaRequest('https://api.va.gov/v0/feature_toggles?features=cst_surface_dbqs')).toBe(true)
+    for (const [url, method, binary] of [
+      [list, 'POST', false], [list, 'GET', true], [`${list}?page=1`, 'GET', false],
+      [pdf, 'GET', false], [pdf, 'DELETE', true], [`${pdf}?inline=1`, 'GET', true],
+      [`${list}/doc`, 'GET', true], [`${list}/a%2Fb/version/v/download`, 'GET', true], [`${list}/a/version/b%5Cc/download`, 'GET', true],
+      ['https://api.va.gov/v0/feature_toggles', 'GET', false], ['https://api.va.gov/v0/feature_toggles?features=other', 'GET', false],
+      ['https://api.va.gov/v0/feature_toggles?features=cst_surface_dbqs', 'GET', true]
+    ] as const) expect(isAllowedVaRequest(url, method, binary), `${method} ${url}`).toBe(false)
+  })
+
   it('does not call fetch for a disallowed request', async () => {
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
     expect((await requestVa('https://evil.example/')).ok).toBe(false)

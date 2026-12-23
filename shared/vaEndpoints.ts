@@ -9,6 +9,13 @@ export const VA_ENDPOINTS = {
   user: `${VA_API_ORIGIN}/v0/user`,
   personalInformation: `${VA_API_ORIGIN}/v0/profile/personal_information`,
   serviceHistory: `${VA_API_ORIGIN}/v0/profile/service_history`,
+  claimLetters: `${VA_API_ORIGIN}/v0/claim_letters`,
+  /** Claim exam results (C&P exams and DBQs). VA.gov lists these apart from claim letters. */
+  examResults: `${VA_API_ORIGIN}/v0/dbqs`,
+  examResultPdf: (id: string, version: string) =>
+    `${VA_API_ORIGIN}/v0/dbqs/${encodeURIComponent(id)}/version/${encodeURIComponent(version)}/download`,
+  /** VA.gov's own switch for showing exam results to the signed-in veteran. */
+  examResultsSwitch: `${VA_API_ORIGIN}/v0/feature_toggles?features=cst_surface_dbqs`,
   backendStatuses: `${VA_API_ORIGIN}/v0/backend_statuses`,
   maintenanceWindows: `${VA_API_ORIGIN}/v0/maintenance_windows`
 } as const

@@ -19,6 +19,7 @@ const manualRefresh = ref(false)
 const loaded = ref(false)
 const fetchedAt = ref<string | null>(null)
 const cacheWriteFailed = ref(false)
+const examsUnavailable = ref(false)
 const lastSyncedLabel = computed(() => formatLastSynced(fetchedAt.value))
 const error = ref('')
 const staleHint = ref('')
@@ -37,7 +38,7 @@ const importBlockedByStatus = computed(() => checkingStatus.value && !hasImportS
 const localReceipts = computed(() => new Set(props.importedLetterKeys))
 const selectableLetters = computed(() => letters.value.filter(row => !imported.value.has(key(row))))
 const selectedLetters = computed(() => selectableLetters.value.filter(row => selected.value.includes(key(row))))
-const selectAllLabel = computed(() => selectableLetters.value.length < letters.value.length ? 'Select all remaining letters' : 'Select all letters')
+const selectAllLabel = computed(() => selectableLetters.value.length < letters.value.length ? 'Select all remaining' : 'Select all')
 const selectAllState = computed(() => selectedLetters.value.length === 0 ? false : selectedLetters.value.length === selectableLetters.value.length ? true : 'indeterminate' as const)
 
 /** Latest refreshImportStatus call; only that call may clear checkingStatus in finally. */
@@ -143,6 +144,7 @@ async function load(automatic = false) {
     const result = await requestVaDecisionLetterRefresh()
     if (!result.ok) throw new Error(result.error)
     const { rows: next, ownerEpoch, saved } = result
+    examsUnavailable.value = result.examsUnavailable === true
     if (!await isCurrentVaEpoch(ownerEpoch)) {
       throw new Error('Your VA.gov account changed. Refresh the letter list and try again.')
     }
@@ -151,7 +153,7 @@ async function load(automatic = false) {
     cacheWriteFailed.value = !saved
     if (!automatic || next.some(row => !previousKeys.has(key(row)))) {
       const title = saved
-        ? `${next.length} VA letter${next.length === 1 ? '' : 's'} saved on this device`
+        ? `List of ${next.length} VA document${next.length === 1 ? '' : 's'} saved on this device`
         : 'VA letter list refreshed'
       toast.add({ title, color: 'success' })
     }
@@ -186,6 +188,7 @@ onMounted(() => {
     loaded.value = false
     fetchedAt.value = null
     cacheWriteFailed.value = false
+    examsUnavailable.value = false
     error.value = ''
   }
   browser.storage.onChanged.addListener(onCacheChanged)
@@ -243,8 +246,9 @@ defineExpose({ selectedLetters, selectedLetterRowsForImport, recordOutcome, refr
 
 <template>
   <section class="space-y-3 py-2" aria-labelledby="letters-heading">
-    <h2 id="letters-heading" class="font-semibold text-highlighted">VA claim letters</h2>
-    <p class="text-sm text-muted">Decisions are listed first. Letters already in your VCH library are checked off. Select any remaining letters to import. ClaimBuilder uses the PDF to decide which letters get full decision analysis.</p>
+    <h2 id="letters-heading" class="font-semibold text-highlighted">VA claim letters and exam results</h2>
+    <p class="text-sm text-muted">Decisions are listed first, then C&amp;P exam results. Anything already in your VCH library is checked off. Select what you want to import.</p>
+    <p class="text-sm text-muted">Results from some contractor exams show up 30 days after the exam. VA is still turning this on, so you may not see yours yet.</p>
     <div class="flex flex-wrap gap-2">
       <UButton :loading="manualRefresh || (loading && !loaded)" :disabled="loading" icon="i-lucide-refresh-cw" @click="load()">{{ loaded ? 'Refresh letters' : 'Find claim letters' }}</UButton>
       <div class="flex flex-wrap items-center gap-2">
@@ -259,8 +263,9 @@ defineExpose({ selectedLetters, selectedLetterRowsForImport, recordOutcome, refr
     <p v-else-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
     <p v-if="checkingStatus" role="status" class="text-sm text-muted">Checking your VCH library…</p>
     <p v-else-if="statusUnavailable" class="text-sm text-muted">Could not check your VCH library. Refresh letters to try again.</p>
+    <p v-if="examsUnavailable" role="status" class="text-sm text-muted">Could not check VA.gov for exam results. Your letters are up to date. Refresh your VA.gov tab, then refresh letters here.</p>
     <p v-if="lastSyncedLabel" class="text-xs text-muted">Last Synced · {{ lastSyncedLabel }}</p>
-    <p v-else-if="cacheWriteFailed" class="text-sm text-muted">You can import these letters now. The list could not be saved for offline use.</p>
+    <p v-else-if="cacheWriteFailed" class="text-sm text-muted">You can import these now. The list could not be saved for offline use.</p>
     <p v-if="loaded && !letters.length" class="text-sm text-muted">No claim letters in this list. If you expect a letter, check the claim letters page on VA.gov.</p>
     <div v-if="selectableLetters.length" class="flex flex-wrap items-center justify-between gap-2">
       <UCheckbox :model-value="selectAllState" :disabled="busy" :label="selectAllLabel" :aria-label="selectAllLabel" @update:model-value="toggleAll" />

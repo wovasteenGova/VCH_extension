@@ -10,12 +10,12 @@ export async function refreshVaDecisionLetterCache(
 ): Promise<VaDecisionLetterRefreshResult> {
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const { rows, ownerEpoch } = await fetchVaDecisionLetterIndex(fetchPage)
+      const { rows, ownerEpoch, examsUnavailable } = await fetchVaDecisionLetterIndex(fetchPage)
       if (!ownerEpoch) return { ok: false, error: 'Sign in to VA.gov to save your claim letter list.' }
       if (!await hasLocalDataConsent()) return { ok: false, error: 'Enable VA data access in Data controls to refresh letters.' }
       const saved = await save(rows, ownerEpoch)
       if (!await hasLocalDataConsent()) return { ok: false, error: 'Enable VA data access in Data controls to refresh letters.' }
-      if (await verifyEpoch(ownerEpoch)) return { ok: true, rows, ownerEpoch, saved }
+      if (await verifyEpoch(ownerEpoch)) return { ok: true, rows, ownerEpoch, saved, examsUnavailable }
     }
     return { ok: false, accountChanged: true, error: 'The active VA account could not be confirmed while saving the letter list.' }
   } catch (error) {

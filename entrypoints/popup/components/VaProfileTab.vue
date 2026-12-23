@@ -83,7 +83,7 @@ const autoSyncDescription = computed(() => trackOwnerEpoch.value
   ? 'Send changes from this VA.gov account to the VCH account shown above. Ratings and letters require a manual save.'
   : 'Starts when you sign in to VA.gov in this browser: claims and appeals from that account go to the VCH account shown above. Ratings and letters require a manual save.')
 const approveLabel = computed(() => {
-  if (importAfterApproval.value && selectedLetters.value.length) return 'Approve and import selected letters'
+  if (importAfterApproval.value && selectedLetters.value.length) return 'Approve and import selected'
   if (props.trackAfterSave && hasTrack.value) return 'Approve and open Claim Tracker'
   return canSave.value ? 'Approve and save to my VCH account' : 'Approve sync'
 })
@@ -361,7 +361,7 @@ async function save(scope: 'all' | 'track' | 'letters' = 'all'): Promise<boolean
       </div>
       <p v-if="!approval" class="text-sm text-muted">{{ accountId
         ? 'Confirm this is the VCH account you want to send your VA data to. Approving saves what is listed below now, and later saves will not ask again.'
-        : 'Confirm this is the VCH account you want to send your VA data to. Approval lets you save claims, appeals, ratings, profile details, and selected claim letters.' }}</p>
+        : 'Confirm this is the VCH account you want to send your VA data to. Approval lets you save claims, appeals, ratings, profile details, and the claim letters and C&P exam results you select.' }}</p>
       <UCheckbox
         v-if="accountId && !trackAfterSave"
         :model-value="autoSyncChecked"
@@ -370,10 +370,10 @@ async function save(scope: 'all' | 'track' | 'letters' = 'all'): Promise<boolean
         :description="autoSyncDescription"
         @update:model-value="setAutoSync($event === true)"
       />
-      <p v-if="importAfterApproval" class="text-sm font-medium">Import {{ selectedLetters.length }} selected {{ selectedLetters.length === 1 ? 'letter' : 'letters' }} after approving.</p>
+      <p v-if="importAfterApproval" class="text-sm font-medium">Import {{ selectedLetters.length }} selected {{ selectedLetters.length === 1 ? 'document' : 'documents' }} after approving.</p>
       <p v-else-if="trackAfterSave" class="text-sm font-medium">Sync your claims and appeals to open Claim Tracker.</p>
       <UCheckbox v-if="accountId && hasTrack && !trackAfterSave" v-model="includeTrack" :disabled="syncBusy" :label="`Include ${trackSummary} in this save`" />
-      <p v-if="accountId && !trackAfterSave" class="text-sm">{{ ratingsReady ? 'Ratings and profile included.' : 'Ratings have not loaded from VA.gov yet, so they are not included.' }} {{ selectedLetters.length }} claim letter{{ selectedLetters.length === 1 ? '' : 's' }} selected.</p>
+      <p v-if="accountId && !trackAfterSave" class="text-sm">{{ ratingsReady ? 'Ratings and profile included.' : 'Ratings have not loaded from VA.gov yet, so they are not included.' }} {{ selectedLetters.length }} VA document{{ selectedLetters.length === 1 ? '' : 's' }} selected.</p>
       <div v-if="accountId && !trackAfterSave && previewItems.length" class="rounded-md border border-default p-2.5">
         <button type="button" class="flex w-full items-center justify-between text-left text-sm font-medium" :aria-expanded="previewOpen" @click="previewOpen = !previewOpen">
           Will send to your VCH account ({{ previewItems.length }} profile items)

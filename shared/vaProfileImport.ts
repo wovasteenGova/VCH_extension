@@ -118,7 +118,7 @@ async function saveApprovedVaData(
   }
   for (const [index, row] of input.letters.entries()) {
     if (index > 0) await new Promise(resolve => setTimeout(resolve, 400))
-    events?.progress?.(`Saving VA letter ${index + 1} of ${input.letters.length}…`)
+    events?.progress?.(`Saving VA document ${index + 1} of ${input.letters.length}…`)
     let outcome: LetterImportOutcome
     try {
       const saved = await importLetterWithRetry(row, input.accountId)
@@ -126,7 +126,7 @@ async function saveApprovedVaData(
       importedLetterKeys.add(decisionLetterKey(row))
       result.lettersSaved++
     } catch (error) {
-      outcome = { row, ok: false, message: error instanceof Error ? error.message : 'Could not save this letter. Try again.' }
+      outcome = { row, ok: false, message: error instanceof Error ? error.message : 'Could not save this document. Try again.' }
     }
     result.letterResults.push(outcome)
     events?.letter?.(outcome)
@@ -158,7 +158,7 @@ export function describeVaProfileImport(result: VaProfileImportResult) {
   if (result.trackError) parts.push(result.trackError)
   if (result.ratingsSaved) parts.push('Ratings and VA profile saved.')
   if (result.ratingsError) parts.push(result.ratingsError)
-  if (result.lettersTotal) parts.push(`${result.lettersSaved} of ${result.lettersTotal} claim letters saved.${result.lettersSaved < result.lettersTotal ? ' Unsent letters remain selected for retry.' : ''}`)
+  if (result.lettersTotal) parts.push(`${result.lettersSaved} of ${result.lettersTotal} VA documents saved.${result.lettersSaved < result.lettersTotal ? ' Unsent documents remain selected for retry.' : ''}`)
   return {
     title: failed ? saved ? 'Some VA data could not be saved' : 'Could not save VA data' : 'VA data saved to VCH',
     description: parts.join(' '),

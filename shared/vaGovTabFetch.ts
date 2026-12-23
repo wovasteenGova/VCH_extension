@@ -77,8 +77,8 @@ export async function fetchViaVaGovTab(url: string): Promise<VaFetchResponse | n
   const tabsApi = extensionTabsApi()
   if (!tabsApi) return null
 
-  const preferTrackClaims = /\/v0\/(benefits_claims|appeals|claim_letters)\b/.test(url)
-  const tabId = await findVaGovTabId(preferTrackClaims, url.includes('/v0/claim_letters'))
+  const preferTrackClaims = /\/v0\/(benefits_claims|appeals|claim_letters|dbqs)\b/.test(url)
+  const tabId = await findVaGovTabId(preferTrackClaims, /\/v0\/(claim_letters|dbqs)\b/.test(url))
   if (tabId == null) return null
 
   try {

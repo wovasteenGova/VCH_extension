@@ -1,4 +1,7 @@
 import { isCurrentVaEpoch, registerVaAccount, verifyVaAccount } from './vaAccount'
+import { VA_ENDPOINTS } from './vaEndpoints'
+
+const VA_EXAM_PDF_PATH = /^\/v0\/dbqs\/[^/]+\/version\/[^/]+\/download$/
 
 /** Read-only VA endpoints used by this extension; never proxy arbitrary VA actions. */
 export function isAllowedVaRequest(value: unknown, method = 'GET', binary = false): value is string {
@@ -6,8 +9,11 @@ export function isAllowedVaRequest(value: unknown, method = 'GET', binary = fals
   try {
     const url = new URL(value)
     if (url.origin !== 'https://api.va.gov' || url.username || url.password || url.hash) return false
-    const id = url.pathname.split('/').at(-1) ?? ''
-    if (decodeURIComponent(id).includes('/') || decodeURIComponent(id).includes('\\')) return false
+    if (url.pathname.split('/').some(part => /[\\/]/.test(decodeURIComponent(part)))) return false
+    if (url.pathname === '/v0/feature_toggles') return !binary && value === VA_ENDPOINTS.examResultsSwitch
+    if (/^\/v0\/dbqs(\/|$)/.test(url.pathname)) {
+      return !url.search && (binary ? VA_EXAM_PDF_PATH.test(url.pathname) : url.pathname === '/v0/dbqs')
+    }
     const letter = /^\/v0\/claim_letters\/[^/]+$/.test(url.pathname)
     if (letter && (!/^\d{1,6}$/.test(url.searchParams.get('document_type') ?? '') || [...url.searchParams.keys()].some(key => key !== 'document_type'))) return false
     if (binary) return letter
@@ -24,7 +30,7 @@ export const MAX_VA_LIST_JSON_BYTES = 32 * 1024 * 1024
 function jsonByteLimitForUrl(url: string) {
   try {
     const { pathname } = new URL(url)
-    if (pathname === '/v0/benefits_claims' || pathname === '/v0/appeals' || pathname === '/v0/claim_letters') {
+    if (['/v0/benefits_claims', '/v0/appeals', '/v0/claim_letters', '/v0/dbqs'].includes(pathname)) {
       return MAX_VA_LIST_JSON_BYTES
     }
   } catch { /* ignore */ }
@@ -36,6 +42,9 @@ function responseTooLargeMessage(url: string, binary: boolean) {
     const { pathname } = new URL(url)
     if (binary && /^\/v0\/claim_letters\//.test(pathname)) {
       return 'This decision PDF is larger than the extension can download. Open it on VA.gov or upload the PDF in ClaimBuilder.'
+    }
+    if (binary && VA_EXAM_PDF_PATH.test(pathname)) {
+      return 'This exam PDF is larger than the extension can download. Download it on VA.gov and upload it in ClaimBuilder.'
     }
     if (pathname === '/v0/benefits_claims') {
       return 'The VA claims list is larger than this refresh can load. Use Sync on the VCH bar at the bottom of a VA.gov Track claims page, or keep using claims saved on this device.'
