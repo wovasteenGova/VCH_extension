@@ -15,9 +15,10 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      # The build writes the auto-import types (useToast and others) that the type check needs.
+      - run: npm run zip
       - run: npm run compile
       - run: npm test
-      - run: npm run zip
       - run: npm run verify:package
       - uses: actions/upload-artifact@v4
         with:
